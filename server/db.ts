@@ -1,3 +1,4 @@
+// Database configuration for video conferencing platform
 import { Pool, neonConfig } from '@neondatabase/serverless';
 import { drizzle } from 'drizzle-orm/neon-serverless';
 import ws from "ws";

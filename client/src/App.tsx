@@ -4,16 +4,46 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { useAuth } from "@/hooks/useAuth";
 import Dashboard from "@/pages/Dashboard";
 import Meeting from "@/pages/Meeting";
+import Landing from "@/pages/Landing";
 import NotFound from "@/pages/not-found";
 
 function Router() {
+  const { isAuthenticated, isLoading, user } = useAuth();
+
+  console.log('Router render:', { isAuthenticated, isLoading, user });
+
+  if (isLoading) {
+    console.log('Showing loading state');
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="text-center">
+          <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+          <p className="text-muted-foreground">Loading...</p>
+        </div>
+      </div>
+    );
+  }
+
+  console.log('Authentication state:', isAuthenticated ? 'authenticated' : 'not authenticated');
+
   return (
     <Switch>
-      <Route path="/" component={Dashboard} />
-      <Route path="/meeting/:id" component={Meeting} />
-      <Route component={NotFound} />
+      {!isAuthenticated ? (
+        <>
+          <Route path="/" component={Landing} />
+          <Route path="/meeting/:id" component={Meeting} />
+          <Route component={Landing} />
+        </>
+      ) : (
+        <>
+          <Route path="/" component={Dashboard} />
+          <Route path="/meeting/:id" component={Meeting} />
+          <Route component={NotFound} />
+        </>
+      )}
     </Switch>
   );
 }
