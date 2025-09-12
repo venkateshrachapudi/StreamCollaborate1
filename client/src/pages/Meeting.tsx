@@ -40,7 +40,8 @@ import {
   ExternalLink,
   Send 
 } from 'lucide-react';
-import type { Meeting, Participant as DbParticipant } from '@shared/schema';
+import type { Meeting, Participant as DbParticipant, Invitation, InsertInvitation } from '@shared/schema';
+import { insertInvitationSchema } from '@shared/schema';
 
 export default function Meeting() {
   const { id: meetingId } = useParams<{ id: string }>();
@@ -146,12 +147,10 @@ export default function Meeting() {
   // Send invitation mutation
   const sendInvitationMutation = useMutation({
     mutationFn: async (data: InsertInvitation) => {
-      return await apiRequest(`/api/meetings/${meetingId}/invitations`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      });
+      const response = await apiRequest('POST', `/api/meetings/${meetingId}/invitations`, data);
+      return await response.json() as Invitation;
     },
-    onSuccess: (invitation) => {
+    onSuccess: (invitation: Invitation) => {
       queryClient.invalidateQueries({ queryKey: ['/api/meetings', meetingId, 'invitations'] });
       form.reset();
       toast({
@@ -171,9 +170,8 @@ export default function Meeting() {
   // Delete invitation mutation
   const deleteInvitationMutation = useMutation({
     mutationFn: async (invitationId: string) => {
-      return await apiRequest(`/api/invitations/${invitationId}`, {
-        method: 'DELETE',
-      });
+      const response = await apiRequest('DELETE', `/api/invitations/${invitationId}`);
+      return await response.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/meetings', meetingId, 'invitations'] });
@@ -325,6 +323,8 @@ export default function Meeting() {
   }, [subscribe]);
 
   // WebRTC integration
+  console.log('Meeting component render - currentParticipant:', currentParticipant);
+  
   const {
     localStream,
     screenStream,
@@ -362,23 +362,34 @@ export default function Meeting() {
     console.log('WebRTC signal handled by hook:', fromParticipantId, signal);
   };
 
-  // Auto-join meeting when page loads
+  // Auto-join meeting when page loads (user-agnostic, once-only)
   useEffect(() => {
-    if (meeting && user && !currentParticipant && !joinMeetingMutation.isPending) {
+    console.log('Auto-join check:', { 
+      hasMeeting: !!meeting, 
+      hasUser: !!user, 
+      isAuthenticated, 
+      hasCurrentParticipant: !!currentParticipant, 
+      isPending: joinMeetingMutation.isPending,
+      hasJoined: hasJoinedRef.current
+    });
+    
+    if (meeting && !currentParticipant && !joinMeetingMutation.isPending && !hasJoinedRef.current) {
+      console.log('Attempting auto-join...');
       const userObj = user as any;
-      const displayName = userObj.firstName && userObj.lastName 
-        ? `${userObj.firstName} ${userObj.lastName}`
-        : userObj.email || 'Guest';
+      const displayName = user 
+        ? `${userObj.firstName || ''} ${userObj.lastName || ''}`.trim() || userObj.email || "User"
+        : `Guest-${Math.random().toString(36).substring(2, 8)}`;
       
-      joinMeetingMutation.mutate({
+      const payload = {
         displayName,
-        userId: userObj.id,
-      });
-    } else if (meeting && !isAuthenticated && !currentParticipant && !joinMeetingMutation.isPending) {
-      // For guest access - could prompt for name
-      joinMeetingMutation.mutate({
-        displayName: `Guest ${Math.random().toString(36).substring(2, 8)}`,
-      });
+        userId: userObj?.id,
+        isHost: userObj?.id === meeting.hostId
+      };
+      
+      joinMeetingMutation.mutate(payload);
+      hasJoinedRef.current = true;
+    } else {
+      console.log('Auto-join conditions not met...');
     }
   }, [meeting, user, isAuthenticated, currentParticipant, joinMeetingMutation]);
 

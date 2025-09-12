@@ -27,7 +27,8 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
     }
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = `${protocol}//${window.location.host}/ws`;
+    const host = window.location.host; // Use host instead of hostname to include port
+    const wsUrl = `${protocol}//${host}/ws`;
     
     const socket = new WebSocket(wsUrl);
     
@@ -42,6 +43,11 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
         reconnectTimeoutRef.current = null;
       }
     };
+
+    // Synchronize state from actual socket readyState (fixes HMR/remount desync)
+    if (socket.readyState === WebSocket.OPEN) {
+      setIsConnected(true);
+    }
 
     socket.onmessage = (event) => {
       try {

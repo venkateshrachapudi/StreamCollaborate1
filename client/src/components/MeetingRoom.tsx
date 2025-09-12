@@ -269,13 +269,13 @@ export default function MeetingRoom({
               {/* Local participant */}
               <div className="flex items-center gap-3 p-2 rounded-lg bg-accent/50">
                 <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-sm font-medium">
-                  {(localParticipant.name || '').split(/\s+/).map(n => n[0]).join('').slice(0, 2) || 'Y'}
+                  {(localParticipant?.name || '').split(/\s+/).map(n => n[0]).join('').slice(0, 2) || 'Y'}
                 </div>
                 <div className="flex-1">
-                  <p className="text-sm font-medium">{localParticipant.name}</p>
+                  <p className="text-sm font-medium">{localParticipant?.name || 'You'}</p>
                   <p className="text-xs text-muted-foreground">Host</p>
                 </div>
-                {localParticipant.isMuted && (
+                {localParticipant?.isMuted && (
                   <Badge variant="destructive" className="text-xs">Muted</Badge>
                 )}
               </div>

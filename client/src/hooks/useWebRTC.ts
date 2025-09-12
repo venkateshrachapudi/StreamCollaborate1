@@ -66,7 +66,7 @@ export function useWebRTC(
     isInitializingRef.current = true;
     
     try {
-      console.log('Initializing local media stream...');
+      console.log('Initializing local media stream...', { video: state.mediaConstraints.video, audio: state.mediaConstraints.audio });
       const stream = await navigator.mediaDevices.getUserMedia({
         video: state.mediaConstraints.video,
         audio: state.mediaConstraints.audio,
@@ -593,10 +593,18 @@ export function useWebRTC(
 
   // Initialize WebRTC when WebSocket is connected and we have participant ID
   useEffect(() => {
+    console.log('WebRTC initialization check:', { wsConnected, participantId, isInitialized: state.isInitialized, isInitializing: isInitializingRef.current });
     if (wsConnected && participantId && !state.isInitialized && !isInitializingRef.current) {
       console.log('Initializing WebRTC for participant:', participantId);
       initializeLocalStream().catch(error => {
         console.error('Failed to initialize local stream:', error);
+      });
+    } else {
+      console.log('WebRTC init blocked - reasons:', {
+        wsConnected: !!wsConnected,
+        hasParticipantId: !!participantId,
+        notInitialized: !state.isInitialized,
+        notCurrentlyInitializing: !isInitializingRef.current
       });
     }
   }, [wsConnected, participantId, state.isInitialized, initializeLocalStream]);
