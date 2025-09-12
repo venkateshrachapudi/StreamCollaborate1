@@ -124,8 +124,48 @@ export class DatabaseStorage implements IStorage {
     await db.delete(meetings).where(eq(meetings.id, id));
   }
 
-  // Participant operations
+  // Participant operations with deduplication
   async addParticipant(meetingId: string, participant: InsertParticipant): Promise<Participant> {
+    // Check for existing participant to prevent duplicates
+    if (participant.userId) {
+      // For authenticated users, check by userId and meetingId
+      const existingParticipant = await db
+        .select()
+        .from(participants)
+        .where(
+          and(
+            eq(participants.meetingId, meetingId),
+            eq(participants.userId, participant.userId),
+            isNull(participants.leftAt) // Still active in meeting
+          )
+        )
+        .limit(1);
+      
+      if (existingParticipant.length > 0) {
+        console.log(`Returning existing participant for user ${participant.userId} in meeting ${meetingId}`);
+        return existingParticipant[0];
+      }
+    } else {
+      // For guest users, check by displayName and meetingId (less robust but prevents most duplicates)
+      const existingParticipant = await db
+        .select()
+        .from(participants)
+        .where(
+          and(
+            eq(participants.meetingId, meetingId),
+            eq(participants.displayName, participant.displayName),
+            isNull(participants.leftAt) // Still active in meeting
+          )
+        )
+        .limit(1);
+      
+      if (existingParticipant.length > 0) {
+        console.log(`Returning existing guest participant ${participant.displayName} in meeting ${meetingId}`);
+        return existingParticipant[0];
+      }
+    }
+
+    // Create new participant if no duplicate found
     const [newParticipant] = await db
       .insert(participants)
       .values({
@@ -133,6 +173,7 @@ export class DatabaseStorage implements IStorage {
         meetingId,
       })
       .returning();
+    console.log(`Created new participant ${newParticipant.id} in meeting ${meetingId}`);
     return newParticipant;
   }
 

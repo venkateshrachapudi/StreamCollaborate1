@@ -9,7 +9,7 @@ import { apiRequest } from '@/lib/queryClient';
 import { isUnauthorizedError } from '@/lib/authUtils';
 import { useEffect, useState, useRef } from 'react';
 import MeetingRoom from '@/components/MeetingRoom';
-import type { Meeting, Participant } from '@shared/schema';
+import type { Meeting, Participant as DbParticipant } from '@shared/schema';
 
 export default function Meeting() {
   const { id: meetingId } = useParams<{ id: string }>();
@@ -17,10 +17,26 @@ export default function Meeting() {
   const { user, isAuthenticated } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [participants, setParticipants] = useState<Participant[]>([]);
-  const [currentParticipant, setCurrentParticipant] = useState<Participant | null>(null);
+  const [participants, setParticipants] = useState<DbParticipant[]>([]);
+  const [currentParticipant, setCurrentParticipant] = useState<DbParticipant | null>(null);
+
+  // UI Participant type for MeetingRoom component
+  type UiParticipant = {
+    id: string;
+    name: string;
+    avatar?: string;
+    isHost?: boolean;
+    isMuted?: boolean;
+    isVideoOff?: boolean;
+    isSpeaking?: boolean;
+    stream?: MediaStream;
+    isConnected?: boolean;
+  };
   const [chatMessages, setChatMessages] = useState<any[]>([]);
   const [connectedPeers, setConnectedPeers] = useState<Map<string, any>>(new Map());
+  
+  // Guard to prevent multiple join attempts
+  const hasJoinedRef = useRef(false);
 
   // Fetch meeting details
   const { data: meeting, isLoading: isLoadingMeeting, error: meetingError } = useQuery({
@@ -81,6 +97,11 @@ export default function Meeting() {
   // Join meeting mutation
   const joinMeetingMutation = useMutation({
     mutationFn: async (participantData: { displayName: string; userId?: string }) => {
+      // Guard against multiple join attempts
+      if (hasJoinedRef.current) {
+        throw new Error('Already joined meeting');
+      }
+      
       const response = await fetch(`/api/meetings/${meetingId}/participants`, {
         method: 'POST',
         body: JSON.stringify(participantData),
@@ -96,6 +117,7 @@ export default function Meeting() {
       return response.json();
     },
     onSuccess: (participant) => {
+      hasJoinedRef.current = true; // Mark as joined
       setCurrentParticipant(participant);
       queryClient.invalidateQueries({ queryKey: ['/api/meetings', meetingId, 'participants'] });
       
@@ -108,6 +130,7 @@ export default function Meeting() {
       });
     },
     onError: (error: Error) => {
+      hasJoinedRef.current = false; // Reset on error
       if (isUnauthorizedError(error)) {
         toast({
           title: "Unauthorized",
@@ -227,13 +250,25 @@ export default function Meeting() {
     };
   }, [currentParticipant, meetingId, sendMessage]);
 
-  const handleLeaveMeeting = () => {
+  const handleLeaveMeeting = async () => {
+    hasJoinedRef.current = false; // Reset join guard
+    
     if (currentParticipant) {
+      // Send WebSocket leave message
       sendMessage({
         type: 'leave_meeting',
         meetingId,
         participantId: currentParticipant.id,
       });
+      
+      // Also make HTTP call to mark as left
+      try {
+        await fetch(`/api/participants/${currentParticipant.id}`, {
+          method: 'DELETE'
+        });
+      } catch (error) {
+        console.warn('Failed to mark participant as left:', error);
+      }
     }
     setLocation('/');
   };
@@ -273,25 +308,29 @@ export default function Meeting() {
 
   const meetingObj = meeting as any;
   
-  // Create participants array with WebRTC data and fix data shape (displayName -> name)
-  const enhancedParticipants = participants.map(p => ({
-    ...p,
-    name: p.displayName || p.name || 'Guest', // Map displayName to name for UI compatibility
+  // Map DB participants to UI participants with proper type safety
+  const uiParticipants: UiParticipant[] = participants.map((p) => ({
+    id: p.id,
+    name: p.displayName || 'Guest',
+    isHost: !!p.isHost,
+    isMuted: !!p.isMuted,
+    isVideoOff: !!p.isVideoOff,
     stream: connectedPeers.get(p.id)?.stream,
     isConnected: connectionStates.get(p.id) === 'connected',
   }));
 
-  const localParticipant = currentParticipant ? {
-    ...currentParticipant,
-    name: currentParticipant.displayName || currentParticipant.name || 'You', // Map displayName to name for UI compatibility
-    stream: localStream,
-    isConnected: true,
+  const localUiParticipant: UiParticipant | null = currentParticipant ? {
+    id: currentParticipant.id,
+    name: currentParticipant.displayName || 'You',
+    isHost: !!currentParticipant.isHost,
     isMuted: !mediaConstraints.audio,
     isVideoOff: !mediaConstraints.video,
-    isScreenSharing: isScreenSharing,
+    isSpeaking: false,
+    stream: localStream,
+    isConnected: true,
   } : null;
 
-  if (!localParticipant) {
+  if (!localUiParticipant) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="text-center">
@@ -307,8 +346,8 @@ export default function Meeting() {
       meetingTitle={meetingObj?.title || 'Meeting'}
       meetingId={meetingId}
       onLeaveMeeting={handleLeaveMeeting}
-      participants={enhancedParticipants}
-      localParticipant={localParticipant}
+      participants={uiParticipants}
+      localParticipant={localUiParticipant}
       localStream={localStream}
       remoteStreams={new Map(Array.from(connectedPeers.entries()).map(([id, data]) => [id, data.stream]))}
       onToggleAudio={(muted) => {
