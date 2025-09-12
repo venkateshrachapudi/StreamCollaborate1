@@ -97,10 +97,11 @@ export default function Meeting() {
   // Join meeting mutation
   const joinMeetingMutation = useMutation({
     mutationFn: async (participantData: { displayName: string; userId?: string }) => {
-      // Guard against multiple join attempts
+      // Guard against multiple join attempts (set immediately to prevent races)
       if (hasJoinedRef.current) {
         throw new Error('Already joined meeting');
       }
+      hasJoinedRef.current = true; // Set BEFORE request to prevent concurrent calls
       
       const response = await fetch(`/api/meetings/${meetingId}/participants`, {
         method: 'POST',
@@ -117,7 +118,7 @@ export default function Meeting() {
       return response.json();
     },
     onSuccess: (participant) => {
-      hasJoinedRef.current = true; // Mark as joined
+      // Already marked as joined before request
       setCurrentParticipant(participant);
       queryClient.invalidateQueries({ queryKey: ['/api/meetings', meetingId, 'participants'] });
       
@@ -155,7 +156,11 @@ export default function Meeting() {
     const unsubscribe = subscribe((message) => {
       switch (message.type) {
         case 'participant_joined':
-          setParticipants(prev => [...prev, message.participant]);
+          // Prevent duplicate participants in UI
+          setParticipants(prev => {
+            const exists = prev.some(p => p.id === message.participant.id);
+            return exists ? prev : [...prev, message.participant];
+          });
           break;
         case 'participant_left':
           setParticipants(prev => prev.filter(p => p.id !== message.participantId));

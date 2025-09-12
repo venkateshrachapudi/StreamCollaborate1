@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { relations } from "drizzle-orm";
 import {
   index,
+  uniqueIndex,
   jsonb,
   pgTable,
   text,
@@ -54,7 +55,7 @@ export const meetings = pgTable("meetings", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-// Meeting participants table
+// Meeting participants table with unique constraints for atomic deduplication
 export const participants = pgTable("participants", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   meetingId: varchar("meeting_id").notNull().references(() => meetings.id),
@@ -65,7 +66,15 @@ export const participants = pgTable("participants", {
   isHost: boolean("is_host").default(false),
   isMuted: boolean("is_muted").default(false),
   isVideoOff: boolean("is_video_off").default(false),
-});
+}, (table) => [
+  // Atomic unique constraints exactly per architect specification
+  uniqueIndex("unique_active_user_participant")
+    .on(table.meetingId, table.userId)
+    .where(sql`${table.userId} IS NOT NULL AND ${table.leftAt} IS NULL`),
+  uniqueIndex("unique_active_guest_participant")
+    .on(table.meetingId, table.displayName)
+    .where(sql`${table.userId} IS NULL AND ${table.leftAt} IS NULL`),
+]);
 
 // Chat messages table
 export const chatMessages = pgTable("chat_messages", {
