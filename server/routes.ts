@@ -4,7 +4,9 @@ import { createServer, type Server } from "http";
 import { WebSocketServer, WebSocket } from "ws";
 import { setupAuth, isAuthenticated } from "./replitAuth";
 import { storage } from "./storage";
-import { insertMeetingSchema, insertParticipantSchema, insertChatMessageSchema } from "@shared/schema";
+import { insertMeetingSchema, insertParticipantSchema, insertChatMessageSchema, insertRecordingSchema } from "@shared/schema";
+import { ObjectStorageService, ObjectNotFoundError } from "./objectStorage";
+import { ObjectPermission } from "./objectAcl";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // Setup authentication
@@ -167,6 +169,161 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error fetching chat messages:", error);
       res.status(500).json({ message: "Failed to fetch chat messages" });
+    }
+  });
+
+  // Recording routes
+  app.post('/api/meetings/:meetingId/recordings', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const { meetingId } = req.params;
+      
+      // Verify user is a participant of the meeting
+      const meeting = await storage.getMeeting(meetingId);
+      if (!meeting) {
+        return res.status(404).json({ message: "Meeting not found" });
+      }
+      
+      const recordingData = insertRecordingSchema.parse(req.body);
+      const recording = await storage.createRecording(meetingId, userId, recordingData);
+      res.json(recording);
+    } catch (error) {
+      console.error("Error creating recording:", error);
+      res.status(500).json({ message: "Failed to create recording" });
+    }
+  });
+
+  app.get('/api/meetings/:meetingId/recordings', isAuthenticated, async (req: any, res) => {
+    try {
+      const { meetingId } = req.params;
+      
+      // Verify user has access to the meeting
+      const meeting = await storage.getMeeting(meetingId);
+      if (!meeting) {
+        return res.status(404).json({ message: "Meeting not found" });
+      }
+      
+      const recordings = await storage.getRecordings(meetingId);
+      res.json(recordings);
+    } catch (error) {
+      console.error("Error fetching recordings:", error);
+      res.status(500).json({ message: "Failed to fetch recordings" });
+    }
+  });
+
+  app.get('/api/recordings/:id', isAuthenticated, async (req: any, res) => {
+    try {
+      const recording = await storage.getRecording(req.params.id);
+      if (!recording) {
+        return res.status(404).json({ message: "Recording not found" });
+      }
+      res.json(recording);
+    } catch (error) {
+      console.error("Error fetching recording:", error);
+      res.status(500).json({ message: "Failed to fetch recording" });
+    }
+  });
+
+  app.patch('/api/recordings/:id', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const recording = await storage.getRecording(req.params.id);
+      
+      if (!recording) {
+        return res.status(404).json({ message: "Recording not found" });
+      }
+      
+      // Only the creator can update the recording
+      if (recording.createdBy !== userId) {
+        return res.status(403).json({ message: "Only the recording creator can update this recording" });
+      }
+      
+      await storage.updateRecording(req.params.id, req.body);
+      res.json({ message: "Recording updated successfully" });
+    } catch (error) {
+      console.error("Error updating recording:", error);
+      res.status(500).json({ message: "Failed to update recording" });
+    }
+  });
+
+  app.delete('/api/recordings/:id', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const recording = await storage.getRecording(req.params.id);
+      
+      if (!recording) {
+        return res.status(404).json({ message: "Recording not found" });
+      }
+      
+      // Only the creator can delete the recording
+      if (recording.createdBy !== userId) {
+        return res.status(403).json({ message: "Only the recording creator can delete this recording" });
+      }
+      
+      await storage.deleteRecording(req.params.id);
+      res.json({ message: "Recording deleted successfully" });
+    } catch (error) {
+      console.error("Error deleting recording:", error);
+      res.status(500).json({ message: "Failed to delete recording" });
+    }
+  });
+
+  // Object storage routes for recordings
+  app.get('/api/recordings/:id/upload-url', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const recording = await storage.getRecording(req.params.id);
+      
+      if (!recording) {
+        return res.status(404).json({ message: "Recording not found" });
+      }
+      
+      // Only the creator can upload recording files
+      if (recording.createdBy !== userId) {
+        return res.status(403).json({ message: "Only the recording creator can upload files" });
+      }
+      
+      const objectStorageService = new ObjectStorageService();
+      const uploadURL = await objectStorageService.getRecordingUploadURL(req.params.id);
+      res.json({ uploadURL });
+    } catch (error) {
+      console.error("Error getting upload URL:", error);
+      res.status(500).json({ message: "Failed to get upload URL" });
+    }
+  });
+
+  // Serve recording files with proper ACL checks
+  app.get('/objects/recordings/:recordingId', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const { recordingId } = req.params;
+      
+      // Get recording info to check access
+      const recording = await storage.getRecording(recordingId);
+      if (!recording) {
+        return res.status(404).json({ message: "Recording not found" });
+      }
+      
+      const objectStorageService = new ObjectStorageService();
+      const objectFile = await objectStorageService.getObjectEntityFile(`/objects/recordings/${recordingId}.webm`);
+      
+      const canAccess = await objectStorageService.canAccessObjectEntity({
+        objectFile,
+        userId: userId,
+        requestedPermission: ObjectPermission.READ,
+      });
+      
+      if (!canAccess) {
+        return res.sendStatus(403);
+      }
+      
+      objectStorageService.downloadObject(objectFile, res);
+    } catch (error) {
+      console.error("Error serving recording:", error);
+      if (error instanceof ObjectNotFoundError) {
+        return res.sendStatus(404);
+      }
+      return res.sendStatus(500);
     }
   });
 

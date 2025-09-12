@@ -4,6 +4,7 @@ import {
   meetings,
   participants,
   chatMessages,
+  recordings,
   type User,
   type UpsertUser,
   type Meeting,
@@ -12,6 +13,8 @@ import {
   type InsertParticipant,
   type ChatMessage,
   type InsertChatMessage,
+  type Recording,
+  type InsertRecording,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and, isNull } from "drizzle-orm";
@@ -38,6 +41,13 @@ export interface IStorage {
   // Chat operations
   addChatMessage(meetingId: string, participantId: string, message: InsertChatMessage): Promise<ChatMessage>;
   getChatMessages(meetingId: string): Promise<ChatMessage[]>;
+
+  // Recording operations
+  createRecording(meetingId: string, createdBy: string, recording: InsertRecording): Promise<Recording>;
+  getRecording(id: string): Promise<Recording | undefined>;
+  getRecordings(meetingId: string): Promise<Recording[]>;
+  updateRecording(id: string, updates: Partial<Recording>): Promise<void>;
+  deleteRecording(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -155,6 +165,43 @@ export class DatabaseStorage implements IStorage {
       .from(chatMessages)
       .where(eq(chatMessages.meetingId, meetingId))
       .orderBy(chatMessages.createdAt);
+  }
+
+  // Recording operations
+  async createRecording(meetingId: string, createdBy: string, recording: InsertRecording): Promise<Recording> {
+    const [newRecording] = await db
+      .insert(recordings)
+      .values({
+        ...recording,
+        meetingId,
+        createdBy,
+      })
+      .returning();
+    return newRecording;
+  }
+
+  async getRecording(id: string): Promise<Recording | undefined> {
+    const [recording] = await db.select().from(recordings).where(eq(recordings.id, id));
+    return recording;
+  }
+
+  async getRecordings(meetingId: string): Promise<Recording[]> {
+    return await db
+      .select()
+      .from(recordings)
+      .where(eq(recordings.meetingId, meetingId))
+      .orderBy(desc(recordings.createdAt));
+  }
+
+  async updateRecording(id: string, updates: Partial<Recording>): Promise<void> {
+    await db
+      .update(recordings)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(recordings.id, id));
+  }
+
+  async deleteRecording(id: string): Promise<void> {
+    await db.delete(recordings).where(eq(recordings.id, id));
   }
 }
 
