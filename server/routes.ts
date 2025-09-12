@@ -24,10 +24,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Meeting routes
-  app.post('/api/meetings', isAuthenticated, async (req: any, res) => {
+  // Meeting routes - Allow guest access to create meetings
+  app.post('/api/meetings', async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      // Support both authenticated and guest users
+      const userId = req.user?.claims?.sub || 'guest';
       const meetingData = insertMeetingSchema.parse(req.body);
       const meeting = await storage.createMeeting(userId, meetingData);
       res.json(meeting);
@@ -48,7 +49,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get('/api/meetings/:id', isAuthenticated, async (req: any, res) => {
+  // Allow guest access to view meeting details
+  app.get('/api/meetings/:id', async (req: any, res) => {
     try {
       const meeting = await storage.getMeeting(req.params.id);
       if (!meeting) {
@@ -106,8 +108,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Participant routes - Authentication required for all participant operations
-  app.post('/api/meetings/:id/participants', isAuthenticated, async (req: any, res) => {
+  // Participant routes - Allow guest access to join meetings
+  app.post('/api/meetings/:id/participants', async (req: any, res) => {
     try {
       const participantData = insertParticipantSchema.parse(req.body);
       const participant = await storage.addParticipant(req.params.id, participantData);
@@ -118,7 +120,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get('/api/meetings/:id/participants', isAuthenticated, async (req: any, res) => {
+  // Allow guest access to view participants
+  app.get('/api/meetings/:id/participants', async (req: any, res) => {
     try {
       const participants = await storage.getParticipants(req.params.id);
       res.json(participants);
@@ -161,8 +164,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Chat routes
-  app.get('/api/meetings/:id/messages', isAuthenticated, async (req: any, res) => {
+  // Chat routes - Allow guest access to view messages
+  app.get('/api/meetings/:id/messages', async (req: any, res) => {
     try {
       const messages = await storage.getChatMessages(req.params.id);
       res.json(messages);

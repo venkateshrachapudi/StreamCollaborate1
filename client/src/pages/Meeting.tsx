@@ -273,15 +273,17 @@ export default function Meeting() {
 
   const meetingObj = meeting as any;
   
-  // Create participants array with WebRTC data
+  // Create participants array with WebRTC data and fix data shape (displayName -> name)
   const enhancedParticipants = participants.map(p => ({
     ...p,
+    name: p.displayName || p.name || 'Guest', // Map displayName to name for UI compatibility
     stream: connectedPeers.get(p.id)?.stream,
     isConnected: connectionStates.get(p.id) === 'connected',
   }));
 
   const localParticipant = currentParticipant ? {
     ...currentParticipant,
+    name: currentParticipant.displayName || currentParticipant.name || 'You', // Map displayName to name for UI compatibility
     stream: localStream,
     isConnected: true,
     isMuted: !mediaConstraints.audio,

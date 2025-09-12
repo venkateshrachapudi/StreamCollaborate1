@@ -269,7 +269,7 @@ export default function MeetingRoom({
               {/* Local participant */}
               <div className="flex items-center gap-3 p-2 rounded-lg bg-accent/50">
                 <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-sm font-medium">
-                  {localParticipant.name.split(' ').map(n => n[0]).join('')}
+                  {(localParticipant.name || '').split(/\s+/).map(n => n[0]).join('').slice(0, 2) || 'Y'}
                 </div>
                 <div className="flex-1">
                   <p className="text-sm font-medium">{localParticipant.name}</p>
@@ -284,7 +284,7 @@ export default function MeetingRoom({
               {participants.map((participant) => (
                 <div key={participant.id} className="flex items-center gap-3 p-2 rounded-lg hover-elevate">
                   <div className="w-8 h-8 rounded-full bg-secondary text-secondary-foreground flex items-center justify-center text-sm font-medium">
-                    {participant.name.split(' ').map(n => n[0]).join('')}
+                    {(participant.name || '').split(/\s+/).map(n => n[0]).join('').slice(0, 2) || 'U'}
                   </div>
                   <div className="flex-1">
                     <p className="text-sm font-medium">{participant.name}</p>
