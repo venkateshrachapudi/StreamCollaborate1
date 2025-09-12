@@ -1,0 +1,133 @@
+import { useState } from 'react';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Mic, MicOff, Video, VideoOff, Volume2, VolumeX, MoreVertical } from 'lucide-react';
+
+interface Participant {
+  id: string;
+  name: string;
+  avatar?: string;
+  isHost?: boolean;
+  isMuted?: boolean;
+  isVideoOff?: boolean;
+  isSpeaking?: boolean;
+}
+
+interface VideoGridProps {
+  participants: Participant[];
+  localParticipant: Participant;
+  layout?: 'grid' | 'speaker' | 'sidebar';
+}
+
+export default function VideoGrid({ participants, localParticipant, layout = 'grid' }: VideoGridProps) {
+  const [pinnedParticipant, setPinnedParticipant] = useState<string | null>(null);
+
+  const allParticipants = [localParticipant, ...participants];
+  const speakerView = layout === 'speaker';
+  const mainParticipant = speakerView ? (pinnedParticipant ? allParticipants.find(p => p.id === pinnedParticipant) : allParticipants.find(p => p.isSpeaking)) || localParticipant : null;
+  const gridParticipants = speakerView ? allParticipants.filter(p => p.id !== mainParticipant?.id) : allParticipants;
+
+  const getGridCols = (count: number) => {
+    if (count <= 1) return 'grid-cols-1';
+    if (count <= 2) return 'grid-cols-2';
+    if (count <= 4) return 'grid-cols-2';
+    if (count <= 6) return 'grid-cols-3';
+    return 'grid-cols-4';
+  };
+
+  const ParticipantVideo = ({ participant, isMain = false }: { participant: Participant; isMain?: boolean }) => (
+    <div 
+      className={`relative rounded-lg overflow-hidden bg-card border border-card-border group hover-elevate ${
+        isMain ? 'aspect-video' : 'aspect-video'
+      } ${participant.isSpeaking ? 'ring-2 ring-primary' : ''}`}
+      data-testid={`video-participant-${participant.id}`}
+    >
+      {/* Video placeholder */}
+      <div className="absolute inset-0 bg-gradient-to-br from-muted to-muted-foreground/20">
+        {participant.isVideoOff ? (
+          <div className="flex items-center justify-center h-full">
+            <Avatar className="w-16 h-16">
+              <AvatarImage src={participant.avatar} />
+              <AvatarFallback className="text-2xl bg-primary text-primary-foreground">
+                {participant.name.split(' ').map(n => n[0]).join('')}
+              </AvatarFallback>
+            </Avatar>
+          </div>
+        ) : (
+          <div className="w-full h-full bg-gradient-to-br from-blue-900/50 to-purple-900/50 flex items-center justify-center">
+            <span className="text-muted-foreground text-sm">Camera feed would be here</span>
+          </div>
+        )}
+      </div>
+
+      {/* Participant info overlay */}
+      <div className="absolute bottom-2 left-2 flex items-center gap-2">
+        <Badge variant="secondary" className="text-xs px-2 py-1 bg-black/50 text-white border-0">
+          {participant.name}
+          {participant.isHost && ' (Host)'}
+        </Badge>
+      </div>
+
+      {/* Audio/Video status */}
+      <div className="absolute bottom-2 right-2 flex items-center gap-1">
+        {participant.isMuted && (
+          <div className="w-6 h-6 rounded-full bg-destructive/90 flex items-center justify-center">
+            <MicOff className="w-3 h-3 text-destructive-foreground" />
+          </div>
+        )}
+        {participant.isVideoOff && (
+          <div className="w-6 h-6 rounded-full bg-muted/90 flex items-center justify-center">
+            <VideoOff className="w-3 h-3 text-muted-foreground" />
+          </div>
+        )}
+      </div>
+
+      {/* Options menu */}
+      <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
+        <Button 
+          size="icon" 
+          variant="ghost" 
+          className="w-6 h-6 bg-black/50 hover:bg-black/70 text-white"
+          onClick={() => setPinnedParticipant(participant.id === pinnedParticipant ? null : participant.id)}
+          data-testid={`button-pin-${participant.id}`}
+        >
+          <MoreVertical className="w-3 h-3" />
+        </Button>
+      </div>
+    </div>
+  );
+
+  if (speakerView && mainParticipant) {
+    return (
+      <div className="flex gap-4 h-full" data-testid="video-grid-speaker">
+        {/* Main speaker */}
+        <div className="flex-1">
+          <ParticipantVideo participant={mainParticipant} isMain />
+        </div>
+        
+        {/* Sidebar thumbnails */}
+        {gridParticipants.length > 0 && (
+          <div className="w-48 flex flex-col gap-2 overflow-y-auto">
+            {gridParticipants.map((participant) => (
+              <div key={participant.id} className="cursor-pointer" onClick={() => setPinnedParticipant(participant.id)}>
+                <ParticipantVideo participant={participant} />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div 
+      className={`grid gap-4 h-full auto-rows-fr ${getGridCols(allParticipants.length)}`}
+      data-testid="video-grid-layout"
+    >
+      {allParticipants.map((participant) => (
+        <ParticipantVideo key={participant.id} participant={participant} />
+      ))}
+    </div>
+  );
+}

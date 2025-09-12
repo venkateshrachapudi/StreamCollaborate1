@@ -1,0 +1,267 @@
+import { useState } from 'react';
+import VideoGrid from './VideoGrid';
+import ControlBar from './ControlBar';
+import ChatPanel from './ChatPanel';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { X, Users, MessageSquare, LayoutGrid, User } from 'lucide-react';
+
+interface MeetingRoomProps {
+  meetingTitle?: string;
+  meetingId?: string;
+  onLeaveMeeting?: () => void;
+}
+
+interface ChatMessage {
+  id: string;
+  sender: string;
+  avatar?: string;
+  message: string;
+  timestamp: Date;
+  isSystem?: boolean;
+}
+
+export default function MeetingRoom({ 
+  meetingTitle = "Team Meeting", 
+  meetingId = "123-456-789",
+  onLeaveMeeting 
+}: MeetingRoomProps) {
+  const [isMuted, setIsMuted] = useState(false);
+  const [isVideoOff, setIsVideoOff] = useState(false);
+  const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isParticipantsOpen, setIsParticipantsOpen] = useState(false);
+  const [layoutMode, setLayoutMode] = useState<'grid' | 'speaker'>('grid');
+
+  // todo: remove mock functionality
+  const mockMessages: ChatMessage[] = [
+    {
+      id: '1',
+      sender: 'System',
+      message: 'Meeting started',
+      timestamp: new Date(Date.now() - 600000),
+      isSystem: true,
+    },
+    {
+      id: '2',
+      sender: 'Alice Johnson',
+      message: 'Hello everyone! Ready to get started?',
+      timestamp: new Date(Date.now() - 300000),
+    },
+    {
+      id: '3',
+      sender: 'Bob Smith',
+      message: 'Yes, let\'s begin. I have the slides ready.',
+      timestamp: new Date(Date.now() - 180000),
+    },
+  ];
+
+  // todo: remove mock functionality
+  const localParticipant = {
+    id: 'local',
+    name: 'You',
+    isHost: true,
+    isMuted,
+    isVideoOff,
+    isSpeaking: false,
+  };
+
+  // todo: remove mock functionality
+  const participants = [
+    {
+      id: '1',
+      name: 'Alice Johnson',
+      isHost: false,
+      isMuted: false,
+      isVideoOff: false,
+      isSpeaking: true,
+    },
+    {
+      id: '2',
+      name: 'Bob Smith',
+      isHost: false,
+      isMuted: true,
+      isVideoOff: false,
+      isSpeaking: false,
+    },
+    {
+      id: '3',
+      name: 'Carol Davis',
+      isHost: false,
+      isMuted: false,
+      isVideoOff: true,
+      isSpeaking: false,
+    },
+  ];
+
+  const handleLeaveMeeting = () => {
+    console.log('Leaving meeting');
+    onLeaveMeeting?.();
+  };
+
+  const handleSendMessage = (message: string) => {
+    console.log('Sending message:', message);
+    // In real implementation, this would send the message via WebSocket
+  };
+
+  return (
+    <div className="h-screen bg-background flex flex-col" data-testid="meeting-room">
+      {/* Top Bar */}
+      <div className="flex items-center justify-between p-4 border-b border-border bg-card">
+        <div className="flex items-center gap-4">
+          <h1 className="text-lg font-semibold text-card-foreground">{meetingTitle}</h1>
+          <Badge variant="secondary" className="font-mono text-xs">
+            ID: {meetingId}
+          </Badge>
+          <Badge variant="outline" className="text-xs">
+            <div className="w-2 h-2 rounded-full bg-chart-3 mr-2" />
+            Recording
+          </Badge>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button
+            variant={layoutMode === 'grid' ? 'default' : 'ghost'}
+            size="sm"
+            onClick={() => setLayoutMode('grid')}
+            data-testid="button-grid-layout"
+          >
+            <LayoutGrid className="w-4 h-4 mr-2" />
+            Grid
+          </Button>
+
+          <Button
+            variant={layoutMode === 'speaker' ? 'default' : 'ghost'}
+            size="sm"
+            onClick={() => setLayoutMode('speaker')}
+            data-testid="button-speaker-layout"
+          >
+            <User className="w-4 h-4 mr-2" />
+            Speaker
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setIsParticipantsOpen(!isParticipantsOpen)}
+            data-testid="button-toggle-participants-panel"
+          >
+            <Users className="w-4 h-4 mr-2" />
+            {participants.length + 1}
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setIsChatOpen(!isChatOpen)}
+            data-testid="button-toggle-chat-panel"
+          >
+            <MessageSquare className="w-4 h-4 mr-2" />
+            Chat
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={handleLeaveMeeting}
+            data-testid="button-leave-meeting-top"
+          >
+            <X className="w-4 h-4" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex overflow-hidden">
+        {/* Video Area */}
+        <div className="flex-1 p-4 pb-24">
+          <VideoGrid
+            participants={participants}
+            localParticipant={localParticipant}
+            layout={layoutMode}
+          />
+        </div>
+
+        {/* Chat Panel */}
+        {isChatOpen && (
+          <ChatPanel
+            isOpen={isChatOpen}
+            messages={mockMessages}
+            onClose={() => setIsChatOpen(false)}
+            onSendMessage={handleSendMessage}
+          />
+        )}
+
+        {/* Participants Panel */}
+        {isParticipantsOpen && (
+          <div className="w-80 bg-card border-l border-card-border p-4" data-testid="participants-panel">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-semibold text-card-foreground">
+                Participants ({participants.length + 1})
+              </h3>
+              <Button
+                size="icon"
+                variant="ghost"
+                onClick={() => setIsParticipantsOpen(false)}
+                data-testid="button-close-participants"
+                className="w-8 h-8"
+              >
+                <X className="w-4 h-4" />
+              </Button>
+            </div>
+
+            <div className="space-y-2">
+              {/* Local participant */}
+              <div className="flex items-center gap-3 p-2 rounded-lg bg-accent/50">
+                <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-sm font-medium">
+                  {localParticipant.name.split(' ').map(n => n[0]).join('')}
+                </div>
+                <div className="flex-1">
+                  <p className="text-sm font-medium">{localParticipant.name}</p>
+                  <p className="text-xs text-muted-foreground">Host</p>
+                </div>
+                {localParticipant.isMuted && (
+                  <Badge variant="destructive" className="text-xs">Muted</Badge>
+                )}
+              </div>
+
+              {/* Other participants */}
+              {participants.map((participant) => (
+                <div key={participant.id} className="flex items-center gap-3 p-2 rounded-lg hover-elevate">
+                  <div className="w-8 h-8 rounded-full bg-secondary text-secondary-foreground flex items-center justify-center text-sm font-medium">
+                    {participant.name.split(' ').map(n => n[0]).join('')}
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-sm font-medium">{participant.name}</p>
+                    {participant.isSpeaking && (
+                      <p className="text-xs text-chart-3">Speaking...</p>
+                    )}
+                  </div>
+                  {participant.isMuted && (
+                    <Badge variant="secondary" className="text-xs">Muted</Badge>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Control Bar */}
+      <ControlBar
+        isMuted={isMuted}
+        isVideoOff={isVideoOff}
+        isScreenSharing={isScreenSharing}
+        isRecording={true}
+        participantCount={participants.length + 1}
+        onToggleMute={() => setIsMuted(!isMuted)}
+        onToggleVideo={() => setIsVideoOff(!isVideoOff)}
+        onToggleScreenShare={() => setIsScreenSharing(!isScreenSharing)}
+        onToggleChat={() => setIsChatOpen(!isChatOpen)}
+        onToggleParticipants={() => setIsParticipantsOpen(!isParticipantsOpen)}
+        onLeaveCall={handleLeaveMeeting}
+        onRaiseHand={() => console.log('Hand raised')}
+      />
+    </div>
+  );
+}
