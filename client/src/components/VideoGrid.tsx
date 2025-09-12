@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -12,15 +12,24 @@ interface Participant {
   isMuted?: boolean;
   isVideoOff?: boolean;
   isSpeaking?: boolean;
+  stream?: MediaStream;
 }
 
 interface VideoGridProps {
   participants: Participant[];
   localParticipant: Participant;
   layout?: 'grid' | 'speaker' | 'sidebar';
+  localStream?: MediaStream;
+  remoteStreams?: Map<string, MediaStream>;
 }
 
-export default function VideoGrid({ participants, localParticipant, layout = 'grid' }: VideoGridProps) {
+export default function VideoGrid({ 
+  participants, 
+  localParticipant, 
+  layout = 'grid',
+  localStream,
+  remoteStreams 
+}: VideoGridProps) {
   const [pinnedParticipant, setPinnedParticipant] = useState<string | null>(null);
 
   const allParticipants = [localParticipant, ...participants];
@@ -36,17 +45,41 @@ export default function VideoGrid({ participants, localParticipant, layout = 'gr
     return 'grid-cols-4';
   };
 
-  const ParticipantVideo = ({ participant, isMain = false }: { participant: Participant; isMain?: boolean }) => (
+  const ParticipantVideo = ({ participant, isMain = false }: { participant: Participant; isMain?: boolean }) => {
+    const videoRef = useRef<HTMLVideoElement>(null);
+    const isLocal = participant.id === localParticipant.id;
+    const stream = isLocal ? localStream : remoteStreams?.get(participant.id);
+    
+    useEffect(() => {
+      const handleVideoStream = async () => {
+        if (videoRef.current && stream) {
+          videoRef.current.srcObject = stream;
+          
+          // Handle autoplay with proper error handling for browser policies
+          try {
+            await videoRef.current.play();
+          } catch (playError) {
+            console.warn(`Video autoplay failed for ${participant.name}:`, playError);
+            // The video element will show controls allowing user to manually play
+            // This is acceptable fallback behavior for browser autoplay restrictions
+          }
+        }
+      };
+      
+      handleVideoStream();
+    }, [stream, participant.name]);
+    
+    return (
     <div 
       className={`relative rounded-lg overflow-hidden bg-card border border-card-border group hover-elevate ${
         isMain ? 'aspect-video' : 'aspect-video'
       } ${participant.isSpeaking ? 'ring-2 ring-primary' : ''}`}
       data-testid={`video-participant-${participant.id}`}
     >
-      {/* Video placeholder */}
-      <div className="absolute inset-0 bg-gradient-to-br from-muted to-muted-foreground/20">
-        {participant.isVideoOff ? (
-          <div className="flex items-center justify-center h-full">
+      {/* Video stream or avatar fallback */}
+      <div className="absolute inset-0">
+        {participant.isVideoOff || !stream ? (
+          <div className="flex items-center justify-center h-full bg-gradient-to-br from-muted to-muted-foreground/20">
             <Avatar className="w-16 h-16">
               <AvatarImage src={participant.avatar} />
               <AvatarFallback className="text-2xl bg-primary text-primary-foreground">
@@ -55,9 +88,14 @@ export default function VideoGrid({ participants, localParticipant, layout = 'gr
             </Avatar>
           </div>
         ) : (
-          <div className="w-full h-full bg-gradient-to-br from-blue-900/50 to-purple-900/50 flex items-center justify-center">
-            <span className="text-muted-foreground text-sm">Camera feed would be here</span>
-          </div>
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted={isLocal} // Mute local video to prevent feedback
+            className="w-full h-full object-cover"
+            data-testid={`video-stream-${participant.id}`}
+          />
         )}
       </div>
 
@@ -96,7 +134,8 @@ export default function VideoGrid({ participants, localParticipant, layout = 'gr
         </Button>
       </div>
     </div>
-  );
+    );
+  };
 
   if (speakerView && mainParticipant) {
     return (

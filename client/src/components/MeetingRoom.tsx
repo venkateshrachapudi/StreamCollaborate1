@@ -6,10 +6,32 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { X, Users, MessageSquare, LayoutGrid, User } from 'lucide-react';
 
+interface Participant {
+  id: string;
+  name: string;
+  avatar?: string;
+  isHost?: boolean;
+  isMuted?: boolean;
+  isVideoOff?: boolean;
+  isSpeaking?: boolean;
+  stream?: MediaStream;
+  isConnected?: boolean;
+}
+
 interface MeetingRoomProps {
   meetingTitle?: string;
   meetingId?: string;
   onLeaveMeeting?: () => void;
+  participants?: Participant[];
+  localParticipant?: Participant;
+  localStream?: MediaStream;
+  remoteStreams?: Map<string, MediaStream>;
+  onToggleAudio?: (muted: boolean) => void;
+  onToggleVideo?: (videoOff: boolean) => void;
+  mediaConstraints?: {
+    video: boolean;
+    audio: boolean;
+  };
 }
 
 interface ChatMessage {
@@ -24,17 +46,24 @@ interface ChatMessage {
 export default function MeetingRoom({ 
   meetingTitle = "Team Meeting", 
   meetingId = "123-456-789",
-  onLeaveMeeting 
+  onLeaveMeeting,
+  participants = [],
+  localParticipant,
+  localStream,
+  remoteStreams = new Map(),
+  onToggleAudio,
+  onToggleVideo,
+  mediaConstraints = { video: true, audio: true }
 }: MeetingRoomProps) {
-  const [isMuted, setIsMuted] = useState(false);
-  const [isVideoOff, setIsVideoOff] = useState(false);
+  const [isMuted, setIsMuted] = useState(!mediaConstraints.audio);
+  const [isVideoOff, setIsVideoOff] = useState(!mediaConstraints.video);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isParticipantsOpen, setIsParticipantsOpen] = useState(false);
   const [layoutMode, setLayoutMode] = useState<'grid' | 'speaker'>('grid');
 
-  // todo: remove mock functionality
+  // Mock messages for chat (would be replaced with real data)
   const mockMessages: ChatMessage[] = [
     {
       id: '1',
@@ -43,22 +72,24 @@ export default function MeetingRoom({
       timestamp: new Date(Date.now() - 600000),
       isSystem: true,
     },
-    {
-      id: '2',
-      sender: 'Alice Johnson',
-      message: 'Hello everyone! Ready to get started?',
-      timestamp: new Date(Date.now() - 300000),
-    },
-    {
-      id: '3',
-      sender: 'Bob Smith',
-      message: 'Yes, let\'s begin. I have the slides ready.',
-      timestamp: new Date(Date.now() - 180000),
-    },
   ];
 
-  // todo: remove mock functionality
-  const localParticipant = {
+  // Handle audio toggle
+  const handleToggleAudio = () => {
+    const newMuted = !isMuted;
+    setIsMuted(newMuted);
+    onToggleAudio?.(newMuted);
+  };
+
+  // Handle video toggle
+  const handleToggleVideo = () => {
+    const newVideoOff = !isVideoOff;
+    setIsVideoOff(newVideoOff);
+    onToggleVideo?.(newVideoOff);
+  };
+
+  // Fallback if no local participant provided
+  const currentLocalParticipant = localParticipant || {
     id: 'local',
     name: 'You',
     isHost: true,
@@ -66,34 +97,6 @@ export default function MeetingRoom({
     isVideoOff,
     isSpeaking: false,
   };
-
-  // todo: remove mock functionality
-  const participants = [
-    {
-      id: '1',
-      name: 'Alice Johnson',
-      isHost: false,
-      isMuted: false,
-      isVideoOff: false,
-      isSpeaking: true,
-    },
-    {
-      id: '2',
-      name: 'Bob Smith',
-      isHost: false,
-      isMuted: true,
-      isVideoOff: false,
-      isSpeaking: false,
-    },
-    {
-      id: '3',
-      name: 'Carol Davis',
-      isHost: false,
-      isMuted: false,
-      isVideoOff: true,
-      isSpeaking: false,
-    },
-  ];
 
   const handleLeaveMeeting = () => {
     console.log('Leaving meeting');
@@ -224,8 +227,10 @@ export default function MeetingRoom({
         <div className="flex-1 p-4 pb-24">
           <VideoGrid
             participants={participants}
-            localParticipant={localParticipant}
+            localParticipant={currentLocalParticipant}
             layout={layoutMode}
+            localStream={localStream}
+            remoteStreams={remoteStreams}
           />
         </div>
 
@@ -301,8 +306,8 @@ export default function MeetingRoom({
         isScreenSharing={isScreenSharing}
         isRecording={isRecording}
         participantCount={participants.length + 1}
-        onToggleMute={() => setIsMuted(!isMuted)}
-        onToggleVideo={() => setIsVideoOff(!isVideoOff)}
+        onToggleMute={handleToggleAudio}
+        onToggleVideo={handleToggleVideo}
         onToggleScreenShare={() => setIsScreenSharing(!isScreenSharing)}
         onToggleRecording={handleToggleRecording}
         onToggleChat={() => setIsChatOpen(!isChatOpen)}

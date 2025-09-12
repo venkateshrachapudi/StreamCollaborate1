@@ -1,7 +1,8 @@
 // Meeting page for video conferencing
 import { useParams, useLocation } from 'wouter';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useWebSocket } from '@/hooks/useWebSocket';
+import { useWebSocketContext } from '@/contexts/WebSocketContext';
+import { useWebRTC } from '@/hooks/useWebRTC';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { apiRequest } from '@/lib/queryClient';
@@ -19,6 +20,7 @@ export default function Meeting() {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [currentParticipant, setCurrentParticipant] = useState<Participant | null>(null);
   const [chatMessages, setChatMessages] = useState<any[]>([]);
+  const [connectedPeers, setConnectedPeers] = useState<Map<string, any>>(new Map());
 
   // Fetch meeting details
   const { data: meeting, isLoading: isLoadingMeeting, error: meetingError } = useQuery({
@@ -123,36 +125,70 @@ export default function Meeting() {
   });
 
   // WebSocket for real-time communication
-  const { isConnected, sendMessage } = useWebSocket((message) => {
-    switch (message.type) {
-      case 'participant_joined':
-        setParticipants(prev => [...prev, message.participant]);
-        break;
-      case 'participant_left':
-        setParticipants(prev => prev.filter(p => p.id !== message.participantId));
-        break;
-      case 'participant_updated':
-        setParticipants(prev => 
-          prev.map(p => 
-            p.id === message.participantId 
-              ? { ...p, ...message.updates }
-              : p
-          )
-        );
-        break;
-      case 'chat_message':
-        setChatMessages(prev => [...prev, message.message]);
-        break;
-      case 'webrtc_signal':
-        // Handle WebRTC signaling for peer connections
-        handleWebRTCSignal(message.fromParticipantId, message.signal);
-        break;
+  const { isConnected, sendMessage, subscribe } = useWebSocketContext();
+  
+  // Subscribe to WebSocket messages for meeting management
+  useEffect(() => {
+    const unsubscribe = subscribe((message) => {
+      switch (message.type) {
+        case 'participant_joined':
+          setParticipants(prev => [...prev, message.participant]);
+          break;
+        case 'participant_left':
+          setParticipants(prev => prev.filter(p => p.id !== message.participantId));
+          break;
+        case 'participant_updated':
+          setParticipants(prev => 
+            prev.map(p => 
+              p.id === message.participantId 
+                ? { ...p, ...message.updates }
+                : p
+            )
+          );
+          break;
+        case 'chat_message':
+          setChatMessages(prev => [...prev, message.message]);
+          break;
+        // Note: webrtc_signal messages are handled by the useWebRTC hook
+      }
+    });
+    
+    return unsubscribe;
+  }, [subscribe]);
+
+  // WebRTC integration
+  const {
+    localStream,
+    peers,
+    connectionStates,
+    isInitialized: isWebRTCInitialized,
+    toggleAudio,
+    toggleVideo,
+    mediaConstraints,
+  } = useWebRTC(
+    meetingId || '',
+    currentParticipant?.id || '',
+    (participantId, stream) => {
+      console.log('Peer connected:', participantId);
+      setConnectedPeers(prev => {
+        const newMap = new Map(prev);
+        newMap.set(participantId, { stream, connected: true });
+        return newMap;
+      });
+    },
+    (participantId) => {
+      console.log('Peer disconnected:', participantId);
+      setConnectedPeers(prev => {
+        const newMap = new Map(prev);
+        newMap.delete(participantId);
+        return newMap;
+      });
     }
-  });
+  );
 
   const handleWebRTCSignal = (fromParticipantId: string, signal: any) => {
-    // This would be implemented to handle WebRTC signaling
-    console.log('Received WebRTC signal from', fromParticipantId, signal);
+    // WebRTC signaling is now handled by the useWebRTC hook
+    console.log('WebRTC signal handled by hook:', fromParticipantId, signal);
   };
 
   // Auto-join meeting when page loads
@@ -234,11 +270,62 @@ export default function Meeting() {
 
   const meetingObj = meeting as any;
   
+  // Create participants array with WebRTC data
+  const enhancedParticipants = participants.map(p => ({
+    ...p,
+    stream: connectedPeers.get(p.id)?.stream,
+    isConnected: connectionStates.get(p.id) === 'connected',
+  }));
+
+  const localParticipant = currentParticipant ? {
+    ...currentParticipant,
+    stream: localStream,
+    isConnected: true,
+    isMuted: !mediaConstraints.audio,
+    isVideoOff: !mediaConstraints.video,
+  } : null;
+
+  if (!localParticipant) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="text-center">
+          <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+          <p className="text-muted-foreground">Joining meeting...</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <MeetingRoom
       meetingTitle={meetingObj?.title || 'Meeting'}
       meetingId={meetingId}
       onLeaveMeeting={handleLeaveMeeting}
+      participants={enhancedParticipants}
+      localParticipant={localParticipant}
+      localStream={localStream}
+      remoteStreams={new Map(Array.from(connectedPeers.entries()).map(([id, data]) => [id, data.stream]))}
+      onToggleAudio={(muted) => {
+        toggleAudio(muted);
+        // Update participant state via WebSocket
+        sendMessage({
+          type: 'participant_update',
+          meetingId,
+          participantId: currentParticipant?.id,
+          updates: { isMuted: muted },
+        });
+      }}
+      onToggleVideo={(videoOff) => {
+        toggleVideo(videoOff);
+        // Update participant state via WebSocket
+        sendMessage({
+          type: 'participant_update',
+          meetingId,
+          participantId: currentParticipant?.id,
+          updates: { isVideoOff: videoOff },
+        });
+      }}
+      mediaConstraints={mediaConstraints}
     />
   );
 }
