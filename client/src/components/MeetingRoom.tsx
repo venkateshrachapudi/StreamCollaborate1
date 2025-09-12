@@ -28,6 +28,8 @@ interface MeetingRoomProps {
   remoteStreams?: Map<string, MediaStream>;
   onToggleAudio?: (muted: boolean) => void;
   onToggleVideo?: (videoOff: boolean) => void;
+  isScreenSharing?: boolean;
+  onToggleScreenShare?: () => void;
   mediaConstraints?: {
     video: boolean;
     audio: boolean;
@@ -53,11 +55,12 @@ export default function MeetingRoom({
   remoteStreams = new Map(),
   onToggleAudio,
   onToggleVideo,
+  isScreenSharing = false,
+  onToggleScreenShare,
   mediaConstraints = { video: true, audio: true }
 }: MeetingRoomProps) {
   const [isMuted, setIsMuted] = useState(!mediaConstraints.audio);
   const [isVideoOff, setIsVideoOff] = useState(!mediaConstraints.video);
-  const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isParticipantsOpen, setIsParticipantsOpen] = useState(false);
@@ -308,7 +311,7 @@ export default function MeetingRoom({
         participantCount={participants.length + 1}
         onToggleMute={handleToggleAudio}
         onToggleVideo={handleToggleVideo}
-        onToggleScreenShare={() => setIsScreenSharing(!isScreenSharing)}
+        onToggleScreenShare={onToggleScreenShare}
         onToggleRecording={handleToggleRecording}
         onToggleChat={() => setIsChatOpen(!isChatOpen)}
         onToggleParticipants={() => setIsParticipantsOpen(!isParticipantsOpen)}

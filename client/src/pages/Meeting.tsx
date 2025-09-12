@@ -159,11 +159,14 @@ export default function Meeting() {
   // WebRTC integration
   const {
     localStream,
+    screenStream,
+    isScreenSharing,
     peers,
     connectionStates,
     isInitialized: isWebRTCInitialized,
     toggleAudio,
     toggleVideo,
+    toggleScreenShare,
     mediaConstraints,
   } = useWebRTC(
     meetingId || '',
@@ -283,6 +286,7 @@ export default function Meeting() {
     isConnected: true,
     isMuted: !mediaConstraints.audio,
     isVideoOff: !mediaConstraints.video,
+    isScreenSharing: isScreenSharing,
   } : null;
 
   if (!localParticipant) {
@@ -324,6 +328,26 @@ export default function Meeting() {
           participantId: currentParticipant?.id,
           updates: { isVideoOff: videoOff },
         });
+      }}
+      isScreenSharing={isScreenSharing}
+      onToggleScreenShare={async () => {
+        try {
+          await toggleScreenShare();
+          // Update participant state via WebSocket
+          sendMessage({
+            type: 'participant_update',
+            meetingId,
+            participantId: currentParticipant?.id,
+            updates: { isScreenSharing: !isScreenSharing },
+          });
+        } catch (error) {
+          console.error('Error toggling screen share:', error);
+          toast({
+            title: "Screen Share Error",
+            description: error instanceof Error ? error.message : "Failed to toggle screen sharing",
+            variant: "destructive",
+          });
+        }
       }}
       mediaConstraints={mediaConstraints}
     />

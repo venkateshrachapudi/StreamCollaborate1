@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Mic, MicOff, Video, VideoOff, Volume2, VolumeX, MoreVertical } from 'lucide-react';
+import { Mic, MicOff, Video, VideoOff, Volume2, VolumeX, MoreVertical, Monitor } from 'lucide-react';
 
 interface Participant {
   id: string;
@@ -12,6 +12,7 @@ interface Participant {
   isMuted?: boolean;
   isVideoOff?: boolean;
   isSpeaking?: boolean;
+  isScreenSharing?: boolean;
   stream?: MediaStream;
 }
 
@@ -117,6 +118,11 @@ export default function VideoGrid({
         {participant.isVideoOff && (
           <div className="w-6 h-6 rounded-full bg-muted/90 flex items-center justify-center">
             <VideoOff className="w-3 h-3 text-muted-foreground" />
+          </div>
+        )}
+        {participant.isScreenSharing && (
+          <div className="w-6 h-6 rounded-full bg-blue-500/90 flex items-center justify-center">
+            <Monitor className="w-3 h-3 text-white" />
           </div>
         )}
       </div>

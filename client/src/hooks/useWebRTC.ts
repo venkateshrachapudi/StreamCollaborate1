@@ -13,6 +13,8 @@ export interface PeerConnection {
 export interface WebRTCState {
   isInitialized: boolean;
   localStream?: MediaStream;
+  screenStream?: MediaStream;
+  isScreenSharing: boolean;
   peers: Map<string, PeerConnection>;
   mediaConstraints: {
     video: boolean;
@@ -46,6 +48,7 @@ export function useWebRTC(
     peers: new Map(),
     mediaConstraints: { video: true, audio: true },
     connectionStates: new Map(),
+    isScreenSharing: false,
   });
 
   const { isConnected: wsConnected, sendMessage, subscribe } = useWebSocketContext();
@@ -53,6 +56,7 @@ export function useWebRTC(
   const pendingCandidates = useRef<Map<string, RTCIceCandidate[]>>(new Map());
   const isInitializingRef = useRef(false);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const originalCameraTrackRef = useRef<MediaStreamTrack | null>(null);
   const cleanupFunctionsRef = useRef<Array<() => void>>([]);
 
   // Initialize local media stream with proper error handling
@@ -98,7 +102,7 @@ export function useWebRTC(
   }, [state.mediaConstraints]);
 
   // Create peer connection with comprehensive event handling
-  const createPeerConnection = useCallback((targetParticipantId: string, localStream?: MediaStream): RTCPeerConnection => {
+  const createPeerConnection = useCallback((targetParticipantId: string, localStream?: MediaStream, currentScreenStream?: MediaStream): RTCPeerConnection => {
     console.log(`Creating peer connection for participant: ${targetParticipantId}`);
     
     const peerConnection = new RTCPeerConnection({
@@ -177,12 +181,35 @@ export function useWebRTC(
     };
 
     // Add local stream tracks if available
-    if (localStream) {
-      localStream.getTracks().forEach(track => {
-        console.log(`Adding track to peer connection for ${targetParticipantId}:`, track.kind);
-        peerConnection.addTrack(track, localStream);
+    // Use screen stream if screen sharing is active, otherwise use local stream
+    const streamToAdd = currentScreenStream || localStream;
+    if (streamToAdd) {
+      streamToAdd.getTracks().forEach(track => {
+        console.log(`Adding track to peer connection for ${targetParticipantId}:`, track.kind, currentScreenStream ? '(screen)' : '(camera)');
+        peerConnection.addTrack(track, streamToAdd);
       });
     }
+
+    // Handle negotiation needed events
+    peerConnection.onnegotiationneeded = async () => {
+      console.log(`Negotiation needed for ${targetParticipantId}`);
+      try {
+        const offer = await peerConnection.createOffer();
+        await peerConnection.setLocalDescription(offer);
+        
+        sendMessage({
+          type: 'webrtc_signal',
+          fromParticipantId: participantId,
+          targetParticipantId,
+          signal: {
+            type: 'offer',
+            offer,
+          },
+        });
+      } catch (error) {
+        console.error(`Failed to handle negotiation needed for ${targetParticipantId}:`, error);
+      }
+    };
 
     return peerConnection;
   }, [participantId, sendMessage, onPeerConnected, onPeerDisconnected]);
@@ -199,7 +226,7 @@ export function useWebRTC(
     
     // Create peer connection if it doesn't exist
     if (!peerConnection) {
-      peerConnection = createPeerConnection(fromParticipantId, localStreamRef.current || undefined);
+      peerConnection = createPeerConnection(fromParticipantId, localStreamRef.current || undefined, state.screenStream);
       
       setState(prevState => {
         const newPeers = new Map(prevState.peers);
@@ -274,7 +301,7 @@ export function useWebRTC(
 
     console.log(`New participant joined: ${participant.id}, creating offer`);
 
-    const peerConnection = createPeerConnection(participant.id, localStreamRef.current);
+    const peerConnection = createPeerConnection(participant.id, localStreamRef.current, state.screenStream);
     
     setState(prevState => {
       const newPeers = new Map(prevState.peers);
@@ -368,6 +395,182 @@ export function useWebRTC(
     }
   }, []);
 
+  // Start screen sharing with getDisplayMedia
+  const startScreenShare = useCallback(async () => {
+    if (state.isScreenSharing || !localStreamRef.current) return;
+
+    try {
+      console.log('Starting screen share...');
+      
+      // Preserve original camera track before replacing
+      const originalVideoTrack = localStreamRef.current.getVideoTracks()[0];
+      if (originalVideoTrack && !originalCameraTrackRef.current) {
+        originalCameraTrackRef.current = originalVideoTrack.clone();
+        console.log('Preserved original camera track');
+      }
+      
+      // Get display media stream (disable audio to avoid complications)
+      const screenStream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: false, // Disable audio to avoid feedback/complexity issues
+      });
+
+      // Store original video track
+      const screenVideoTrack = screenStream.getVideoTracks()[0];
+
+      // Handle screen share ending (user clicks browser stop button)
+      screenVideoTrack.onended = () => {
+        console.log('Screen share ended by user');
+        stopScreenShare();
+      };
+
+      // Replace or add video track for all peer connections
+      const peerUpdates = Array.from(state.peers.values()).map(async (peer) => {
+        const sender = peer.peerConnection.getSenders().find(
+          s => s.track && s.track.kind === 'video'
+        );
+        
+        if (sender && sender.track) {
+          // Replace existing video track
+          try {
+            await sender.replaceTrack(screenVideoTrack);
+            console.log(`Replaced video track with screen share for peer ${peer.participantId}`);
+          } catch (error) {
+            console.error(`Failed to replace track for peer ${peer.participantId}:`, error);
+          }
+        } else {
+          // Add new track for peers without video (e.g., video was off)
+          try {
+            peer.peerConnection.addTrack(screenVideoTrack, screenStream);
+            console.log(`Added screen share track for peer ${peer.participantId}`);
+            // Renegotiation will be triggered automatically by onnegotiationneeded
+          } catch (error) {
+            console.error(`Failed to add screen track for peer ${peer.participantId}:`, error);
+          }
+        }
+      });
+
+      await Promise.all(peerUpdates);
+
+      // Update local video element to show screen share
+      if (localVideoRef.current) {
+        const newLocalStream = new MediaStream();
+        newLocalStream.addTrack(screenVideoTrack);
+        // Keep audio track from original stream
+        const audioTrack = localStreamRef.current.getAudioTracks()[0];
+        if (audioTrack) {
+          newLocalStream.addTrack(audioTrack);
+        }
+        localVideoRef.current.srcObject = newLocalStream;
+      }
+
+      setState(prevState => ({
+        ...prevState,
+        screenStream,
+        isScreenSharing: true,
+      }));
+
+      console.log('Screen sharing started successfully');
+    } catch (error) {
+      console.error('Failed to start screen sharing:', error);
+      throw error;
+    }
+  }, [state.isScreenSharing, state.peers, participantId, sendMessage]);
+
+  // Stop screen sharing and restore camera
+  const stopScreenShare = useCallback(async () => {
+    if (!state.isScreenSharing || !state.screenStream || !localStreamRef.current) return;
+
+    try {
+      console.log('Stopping screen share...');
+      
+      // Stop screen stream tracks
+      state.screenStream.getTracks().forEach(track => {
+        track.stop();
+      });
+
+      let cameraVideoTrack: MediaStreamTrack | null = null;
+      
+      // Try to restore original camera track, fallback to new getUserMedia if needed
+      if (originalCameraTrackRef.current && originalCameraTrackRef.current.readyState === 'live') {
+        cameraVideoTrack = originalCameraTrackRef.current;
+        console.log('Restoring original camera track');
+      } else {
+        console.log('Original camera track not available, requesting new camera access');
+        try {
+          const cameraStream = await navigator.mediaDevices.getUserMedia({
+            video: state.mediaConstraints.video,
+            audio: false, // Keep existing audio track
+          });
+          cameraVideoTrack = cameraStream.getVideoTracks()[0];
+        } catch (error) {
+          console.error('Failed to get camera stream:', error);
+          // Continue without video if camera is not available
+        }
+      }
+
+      if (cameraVideoTrack) {
+        // Apply current video constraints
+        cameraVideoTrack.enabled = state.mediaConstraints.video;
+
+        // Replace screen share track with camera track in all peer connections
+        const peerUpdates = Array.from(state.peers.values()).map(async (peer) => {
+          const sender = peer.peerConnection.getSenders().find(
+            s => s.track && s.track.kind === 'video'
+          );
+          if (sender) {
+            try {
+              await sender.replaceTrack(cameraVideoTrack!);
+              console.log(`Restored camera track for peer ${peer.participantId}`);
+            } catch (error) {
+              console.error(`Failed to restore camera track for peer ${peer.participantId}:`, error);
+            }
+          }
+        });
+
+        await Promise.all(peerUpdates);
+
+        // Update local video element to show camera again
+        if (localVideoRef.current) {
+          const newLocalStream = new MediaStream();
+          newLocalStream.addTrack(cameraVideoTrack);
+          // Keep existing audio track
+          const audioTrack = localStreamRef.current.getAudioTracks()[0];
+          if (audioTrack) {
+            newLocalStream.addTrack(audioTrack);
+          }
+          localVideoRef.current.srcObject = newLocalStream;
+          localStreamRef.current = newLocalStream;
+        }
+      }
+
+      // Clean up the original camera track reference
+      if (originalCameraTrackRef.current && originalCameraTrackRef.current !== cameraVideoTrack) {
+        originalCameraTrackRef.current.stop();
+        originalCameraTrackRef.current = null;
+      }
+
+      setState(prevState => ({
+        ...prevState,
+        screenStream: undefined,
+        isScreenSharing: false,
+      }));
+
+      console.log('Screen sharing stopped successfully');
+    } catch (error) {
+      console.error('Failed to stop screen sharing:', error);
+    }
+  }, [state.isScreenSharing, state.screenStream, state.mediaConstraints, state.peers]);
+
+  // Toggle screen sharing
+  const toggleScreenShare = useCallback(async () => {
+    if (state.isScreenSharing) {
+      await stopScreenShare();
+    } else {
+      await startScreenShare();
+    }
+  }, [state.isScreenSharing, startScreenShare, stopScreenShare]);
+
   // Subscribe to WebSocket messages
   useEffect(() => {
     const unsubscribe = subscribe((message) => {
@@ -440,12 +643,17 @@ export function useWebRTC(
 
   return {
     localStream: state.localStream,
+    screenStream: state.screenStream,
+    isScreenSharing: state.isScreenSharing,
     peers: state.peers,
     connectionStates: state.connectionStates,
     isInitialized: state.isInitialized,
     localVideoRef,
     toggleAudio,
     toggleVideo,
+    toggleScreenShare,
+    startScreenShare,
+    stopScreenShare,
     mediaConstraints: state.mediaConstraints,
   };
 }
