@@ -10,6 +10,7 @@ import Dashboard from "@/pages/Dashboard";
 import Meeting from "@/pages/Meeting";
 import Recordings from "@/pages/Recordings";
 import Landing from "@/pages/Landing";
+import JoinInvitation from "@/pages/JoinInvitation";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -33,6 +34,9 @@ function Router() {
 
   return (
     <Switch>
+      {/* Public routes (accessible without authentication) */}
+      <Route path="/invite/:token" component={JoinInvitation} />
+      
       {!isAuthenticated ? (
         <>
           <Route path="/" component={Landing} />

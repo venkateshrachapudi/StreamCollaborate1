@@ -107,10 +107,40 @@ export const recordings = pgTable("recordings", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
+// Invitation status enum
+export const invitationStatusEnum = pgEnum('invitation_status', ['pending', 'accepted', 'declined', 'expired']);
+
+// Meeting invitations table
+export const invitations = pgTable("invitations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  meetingId: varchar("meeting_id").notNull().references(() => meetings.id),
+  invitedBy: varchar("invited_by").notNull().references(() => users.id),
+  inviteeEmail: varchar("invitee_email"), // For external email invites
+  inviteeUserId: varchar("invitee_user_id").references(() => users.id), // For internal user invites
+  inviteeName: text("invitee_name"), // Display name for invite
+  status: invitationStatusEnum("status").notNull().default('pending'),
+  inviteToken: varchar("invite_token").unique().default(sql`gen_random_uuid()`), // For shareable links
+  message: text("message"), // Optional personal message
+  expiresAt: timestamp("expires_at"), // Optional expiration
+  respondedAt: timestamp("responded_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (table) => [
+  // Unique constraint to prevent duplicate invitations
+  uniqueIndex("unique_meeting_invitee")
+    .on(table.meetingId, table.inviteeEmail)
+    .where(sql`${table.inviteeEmail} IS NOT NULL`),
+  uniqueIndex("unique_meeting_user_invitee")
+    .on(table.meetingId, table.inviteeUserId)
+    .where(sql`${table.inviteeUserId} IS NOT NULL`),
+]);
+
 // Define relations
 export const usersRelations = relations(users, ({ many }) => ({
   hostedMeetings: many(meetings),
   participants: many(participants),
+  sentInvitations: many(invitations, { relationName: 'inviter' }),
+  receivedInvitations: many(invitations, { relationName: 'invitee' }),
 }));
 
 export const meetingsRelations = relations(meetings, ({ one, many }) => ({
@@ -121,6 +151,7 @@ export const meetingsRelations = relations(meetings, ({ one, many }) => ({
   participants: many(participants),
   chatMessages: many(chatMessages),
   recordings: many(recordings),
+  invitations: many(invitations),
 }));
 
 export const participantsRelations = relations(participants, ({ one, many }) => ({
@@ -157,6 +188,23 @@ export const recordingsRelations = relations(recordings, ({ one }) => ({
   }),
 }));
 
+export const invitationsRelations = relations(invitations, ({ one }) => ({
+  meeting: one(meetings, {
+    fields: [invitations.meetingId],
+    references: [meetings.id],
+  }),
+  inviter: one(users, {
+    fields: [invitations.invitedBy],
+    references: [users.id],
+    relationName: 'inviter',
+  }),
+  invitee: one(users, {
+    fields: [invitations.inviteeUserId],
+    references: [users.id],
+    relationName: 'invitee',
+  }),
+}));
+
 // Zod schemas for validation
 export const upsertUserSchema = createInsertSchema(users).pick({
   id: true,
@@ -187,6 +235,14 @@ export const insertRecordingSchema = createInsertSchema(recordings).pick({
   isPublic: true,
 });
 
+export const insertInvitationSchema = createInsertSchema(invitations).pick({
+  inviteeEmail: true,
+  inviteeUserId: true,
+  inviteeName: true,
+  message: true,
+  expiresAt: true,
+});
+
 // Type exports
 export type UpsertUser = z.infer<typeof upsertUserSchema>;
 export type User = typeof users.$inferSelect;
@@ -198,3 +254,5 @@ export type InsertChatMessage = z.infer<typeof insertChatMessageSchema>;
 export type ChatMessage = typeof chatMessages.$inferSelect;
 export type InsertRecording = z.infer<typeof insertRecordingSchema>;
 export type Recording = typeof recordings.$inferSelect;
+export type InsertInvitation = z.infer<typeof insertInvitationSchema>;
+export type Invitation = typeof invitations.$inferSelect;

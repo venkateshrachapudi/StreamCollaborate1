@@ -5,6 +5,7 @@ import {
   participants,
   chatMessages,
   recordings,
+  invitations,
   type User,
   type UpsertUser,
   type Meeting,
@@ -15,6 +16,9 @@ import {
   type InsertChatMessage,
   type Recording,
   type InsertRecording,
+  type Invitation,
+  type InsertInvitation,
+  insertInvitationSchema,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and, isNull } from "drizzle-orm";
@@ -49,6 +53,14 @@ export interface IStorage {
   getRecordings(meetingId: string): Promise<Recording[]>;
   updateRecording(id: string, updates: Partial<Recording>): Promise<void>;
   deleteRecording(id: string): Promise<void>;
+
+  // Invitation operations
+  createInvitation(meetingId: string, invitedBy: string, invitation: InsertInvitation): Promise<Invitation>;
+  getInvitation(id: string): Promise<Invitation | undefined>;
+  getInvitationByToken(token: string): Promise<Invitation | undefined>;
+  getInvitations(meetingId: string): Promise<Invitation[]>;
+  updateInvitationStatus(id: string, status: 'accepted' | 'declined' | 'expired'): Promise<void>;
+  deleteInvitation(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -139,7 +151,7 @@ export class DatabaseStorage implements IStorage {
       return newParticipant;
     } catch (error) {
       // If creation fails (likely due to race condition), find existing participant
-      console.log(`Participant creation failed, checking for existing participant: ${error.message}`);
+      console.log(`Participant creation failed, checking for existing participant: ${error instanceof Error ? error.message : 'Unknown error'}`);
       
       if (participant.userId) {
         // For authenticated users, find by userId and meetingId
@@ -261,6 +273,52 @@ export class DatabaseStorage implements IStorage {
 
   async deleteRecording(id: string): Promise<void> {
     await db.delete(recordings).where(eq(recordings.id, id));
+  }
+
+  // Invitation operations
+  async createInvitation(meetingId: string, invitedBy: string, invitation: InsertInvitation): Promise<Invitation> {
+    const [newInvitation] = await db
+      .insert(invitations)
+      .values({
+        ...invitation,
+        meetingId,
+        invitedBy,
+      })
+      .returning();
+    return newInvitation;
+  }
+
+  async getInvitation(id: string): Promise<Invitation | undefined> {
+    const [invitation] = await db.select().from(invitations).where(eq(invitations.id, id));
+    return invitation;
+  }
+
+  async getInvitationByToken(token: string): Promise<Invitation | undefined> {
+    const [invitation] = await db.select().from(invitations).where(eq(invitations.inviteToken, token));
+    return invitation;
+  }
+
+  async getInvitations(meetingId: string): Promise<Invitation[]> {
+    return await db
+      .select()
+      .from(invitations)
+      .where(eq(invitations.meetingId, meetingId))
+      .orderBy(desc(invitations.createdAt));
+  }
+
+  async updateInvitationStatus(id: string, status: 'accepted' | 'declined' | 'expired'): Promise<void> {
+    await db
+      .update(invitations)
+      .set({ 
+        status,
+        respondedAt: new Date(),
+        updatedAt: new Date() 
+      })
+      .where(eq(invitations.id, id));
+  }
+
+  async deleteInvitation(id: string): Promise<void> {
+    await db.delete(invitations).where(eq(invitations.id, id));
   }
 }
 

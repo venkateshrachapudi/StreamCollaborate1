@@ -8,7 +8,38 @@ import { useToast } from '@/hooks/use-toast';
 import { apiRequest } from '@/lib/queryClient';
 import { isUnauthorizedError } from '@/lib/authUtils';
 import { useEffect, useState, useRef } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import MeetingRoom from '@/components/MeetingRoom';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { 
+  Form, 
+  FormControl, 
+  FormDescription, 
+  FormField, 
+  FormItem, 
+  FormLabel, 
+  FormMessage 
+} from '@/components/ui/form';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
+import { 
+  UserPlus, 
+  Copy, 
+  Check, 
+  Mail, 
+  Calendar, 
+  Clock, 
+  X, 
+  ExternalLink,
+  Send 
+} from 'lucide-react';
 import type { Meeting, Participant as DbParticipant } from '@shared/schema';
 
 export default function Meeting() {
@@ -19,6 +50,8 @@ export default function Meeting() {
   const queryClient = useQueryClient();
   const [participants, setParticipants] = useState<DbParticipant[]>([]);
   const [currentParticipant, setCurrentParticipant] = useState<DbParticipant | null>(null);
+  const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const [showInviteManager, setShowInviteManager] = useState(false);
 
   // UI Participant type for MeetingRoom component
   type UiParticipant = {
@@ -93,6 +126,113 @@ export default function Meeting() {
       setChatMessages(messagesData);
     }
   }, [messagesData]);
+
+  // Fetch invitations for this meeting (host only)
+  const { data: invitations = [] } = useQuery({
+    queryKey: ['/api/meetings', meetingId, 'invitations'],
+    enabled: !!meetingId && !!currentParticipant?.isHost,
+  }) as { data: Invitation[], isLoading: boolean };
+
+  // Form for sending invitations
+  const form = useForm<InsertInvitation>({
+    resolver: zodResolver(insertInvitationSchema),
+    defaultValues: {
+      inviteeEmail: '',
+      inviteeName: '',
+      message: '',
+    },
+  });
+
+  // Send invitation mutation
+  const sendInvitationMutation = useMutation({
+    mutationFn: async (data: InsertInvitation) => {
+      return await apiRequest(`/api/meetings/${meetingId}/invitations`, {
+        method: 'POST',
+        body: JSON.stringify(data),
+      });
+    },
+    onSuccess: (invitation) => {
+      queryClient.invalidateQueries({ queryKey: ['/api/meetings', meetingId, 'invitations'] });
+      form.reset();
+      toast({
+        title: "Invitation Sent",
+        description: `Invitation sent successfully to ${invitation.inviteeName}`,
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: `Failed to send invitation: ${error.message}`,
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Delete invitation mutation
+  const deleteInvitationMutation = useMutation({
+    mutationFn: async (invitationId: string) => {
+      return await apiRequest(`/api/invitations/${invitationId}`, {
+        method: 'DELETE',
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/meetings', meetingId, 'invitations'] });
+      toast({
+        title: "Success",
+        description: "Invitation deleted successfully",
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error", 
+        description: `Failed to delete invitation: ${error.message}`,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const onSubmitInvitation = (data: InsertInvitation) => {
+    sendInvitationMutation.mutate(data);
+  };
+
+  const copyInviteLink = async (token: string) => {
+    const inviteUrl = `${window.location.origin}/invite/${token}`;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopiedToken(token);
+      toast({
+        title: "Link Copied",
+        description: "Invitation link copied to clipboard",
+      });
+      setTimeout(() => setCopiedToken(null), 2000);
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to copy link to clipboard",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const getStatusBadgeVariant = (status: string) => {
+    switch (status) {
+      case 'pending': return 'outline';
+      case 'accepted': return 'default';
+      case 'declined': return 'destructive';
+      case 'expired': return 'secondary';
+      default: return 'outline';
+    }
+  };
+
+  const formatDate = (date: string | null) => {
+    if (!date) return 'No expiration';
+    return new Date(date).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
 
   // Join meeting mutation
   const joinMeetingMutation = useMutation({

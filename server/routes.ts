@@ -4,7 +4,7 @@ import { createServer, type Server } from "http";
 import { WebSocketServer, WebSocket } from "ws";
 import { setupAuth, isAuthenticated } from "./replitAuth";
 import { storage } from "./storage";
-import { insertMeetingSchema, insertParticipantSchema, insertChatMessageSchema, insertRecordingSchema } from "@shared/schema";
+import { insertMeetingSchema, insertParticipantSchema, insertChatMessageSchema, insertRecordingSchema, insertInvitationSchema } from "@shared/schema";
 import { ObjectStorageService, ObjectNotFoundError } from "./objectStorage";
 import { ObjectPermission } from "./objectAcl";
 
@@ -172,6 +172,164 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error fetching chat messages:", error);
       res.status(500).json({ message: "Failed to fetch chat messages" });
+    }
+  });
+
+  // Invitation routes
+  // Create invitation (host only)
+  app.post('/api/meetings/:id/invitations', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const meetingId = req.params.id;
+      
+      // Verify user is the host of the meeting
+      const meeting = await storage.getMeeting(meetingId);
+      if (!meeting) {
+        return res.status(404).json({ message: "Meeting not found" });
+      }
+      
+      if (meeting.hostId !== userId) {
+        return res.status(403).json({ message: "Only the meeting host can send invitations" });
+      }
+      
+      const invitationData = insertInvitationSchema.parse(req.body);
+      const invitation = await storage.createInvitation(meetingId, userId, invitationData);
+      res.json(invitation);
+    } catch (error) {
+      console.error("Error creating invitation:", error);
+      res.status(500).json({ message: "Failed to create invitation" });
+    }
+  });
+
+  // List invitations for meeting (host only)
+  app.get('/api/meetings/:id/invitations', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const meetingId = req.params.id;
+      
+      // Verify user is the host of the meeting
+      const meeting = await storage.getMeeting(meetingId);
+      if (!meeting) {
+        return res.status(404).json({ message: "Meeting not found" });
+      }
+      
+      if (meeting.hostId !== userId) {
+        return res.status(403).json({ message: "Only the meeting host can view invitations" });
+      }
+      
+      const invitations = await storage.getInvitations(meetingId);
+      res.json(invitations);
+    } catch (error) {
+      console.error("Error fetching invitations:", error);
+      res.status(500).json({ message: "Failed to fetch invitations" });
+    }
+  });
+
+  // Delete invitation (host only)
+  app.delete('/api/invitations/:id', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const invitationId = req.params.id;
+      
+      const invitation = await storage.getInvitation(invitationId);
+      if (!invitation) {
+        return res.status(404).json({ message: "Invitation not found" });
+      }
+      
+      // Verify user is the host of the meeting
+      const meeting = await storage.getMeeting(invitation.meetingId);
+      if (!meeting || meeting.hostId !== userId) {
+        return res.status(403).json({ message: "Only the meeting host can delete invitations" });
+      }
+      
+      await storage.deleteInvitation(invitationId);
+      res.json({ message: "Invitation deleted" });
+    } catch (error) {
+      console.error("Error deleting invitation:", error);
+      res.status(500).json({ message: "Failed to delete invitation" });
+    }
+  });
+
+  // Get invitation details by token (public, minimal info)
+  app.get('/api/invitations/:token/join', async (req: any, res) => {
+    try {
+      const token = req.params.token;
+      const invitation = await storage.getInvitationByToken(token);
+      
+      if (!invitation) {
+        return res.status(404).json({ message: "Invitation not found" });
+      }
+      
+      // Check if invitation is expired
+      if (invitation.expiresAt && new Date(invitation.expiresAt) < new Date()) {
+        return res.status(400).json({ message: "Invitation has expired" });
+      }
+      
+      // Check if invitation is already used or declined
+      if (invitation.status !== 'pending') {
+        return res.status(400).json({ message: "Invitation is no longer valid" });
+      }
+      
+      // Return minimal information for security
+      const meeting = await storage.getMeeting(invitation.meetingId);
+      if (!meeting) {
+        return res.status(404).json({ message: "Meeting not found" });
+      }
+      
+      res.json({
+        inviteeName: invitation.inviteeName,
+        message: invitation.message,
+        meeting: {
+          id: meeting.id,
+          title: meeting.title,
+          status: meeting.status,
+        }
+      });
+    } catch (error) {
+      console.error("Error fetching invitation details:", error);
+      res.status(500).json({ message: "Failed to fetch invitation details" });
+    }
+  });
+
+  // Accept invitation and join meeting (public)
+  app.post('/api/invitations/:token/accept', async (req: any, res) => {
+    try {
+      const token = req.params.token;
+      const invitation = await storage.getInvitationByToken(token);
+      
+      if (!invitation) {
+        return res.status(404).json({ message: "Invitation not found" });
+      }
+      
+      // Check if invitation is expired
+      if (invitation.expiresAt && new Date(invitation.expiresAt) < new Date()) {
+        await storage.updateInvitationStatus(invitation.id, 'expired');
+        return res.status(400).json({ message: "Invitation has expired" });
+      }
+      
+      // Check if invitation is already used or declined
+      if (invitation.status !== 'pending') {
+        return res.status(400).json({ message: "Invitation is no longer valid" });
+      }
+      
+      // Mark invitation as accepted (atomic operation)
+      await storage.updateInvitationStatus(invitation.id, 'accepted');
+      
+      // Get meeting details
+      const meeting = await storage.getMeeting(invitation.meetingId);
+      if (!meeting) {
+        return res.status(404).json({ message: "Meeting not found" });
+      }
+      
+      res.json({
+        meetingId: meeting.id,
+        meetingTitle: meeting.title,
+        meetingStatus: meeting.status,
+        inviteeName: invitation.inviteeName
+      });
+    } catch (error) {
+      console.error("Error accepting invitation:", error);
+      res.status(500).json({ message: "Failed to accept invitation" });
     }
   });
 
