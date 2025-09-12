@@ -29,6 +29,7 @@ export interface IStorage {
   createMeeting(hostId: string, meeting: InsertMeeting): Promise<Meeting>;
   getMeeting(id: string): Promise<Meeting | undefined>;
   getMeetings(hostId: string): Promise<Meeting[]>;
+  updateMeeting(id: string, updates: Partial<Meeting>): Promise<void>;
   updateMeetingStatus(id: string, status: 'scheduled' | 'live' | 'ended'): Promise<void>;
   deleteMeeting(id: string): Promise<void>;
 
@@ -95,6 +96,16 @@ export class DatabaseStorage implements IStorage {
       .from(meetings)
       .where(eq(meetings.hostId, hostId))
       .orderBy(desc(meetings.createdAt));
+  }
+
+  async updateMeeting(id: string, updates: Partial<Meeting>): Promise<void> {
+    await db
+      .update(meetings)
+      .set({ 
+        ...updates,
+        updatedAt: new Date(),
+      })
+      .where(eq(meetings.id, id));
   }
 
   async updateMeetingStatus(id: string, status: 'scheduled' | 'live' | 'ended'): Promise<void> {

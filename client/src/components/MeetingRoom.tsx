@@ -29,6 +29,7 @@ export default function MeetingRoom({
   const [isMuted, setIsMuted] = useState(false);
   const [isVideoOff, setIsVideoOff] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isParticipantsOpen, setIsParticipantsOpen] = useState(false);
   const [layoutMode, setLayoutMode] = useState<'grid' | 'speaker'>('grid');
@@ -104,6 +105,50 @@ export default function MeetingRoom({
     // In real implementation, this would send the message via WebSocket
   };
 
+  const handleToggleRecording = async () => {
+    if (!meetingId) return;
+    
+    try {
+      if (isRecording) {
+        // Stop recording
+        const response = await fetch(`/api/meetings/${meetingId}/recording/stop`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        });
+        
+        if (!response.ok) {
+          const error = await response.json();
+          console.error('Failed to stop recording:', error.message);
+          return;
+        }
+        
+        setIsRecording(false);
+        console.log('Recording stopped');
+      } else {
+        // Start recording
+        const response = await fetch(`/api/meetings/${meetingId}/recording/start`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        });
+        
+        if (!response.ok) {
+          const error = await response.json();
+          console.error('Failed to start recording:', error.message);
+          return;
+        }
+        
+        setIsRecording(true);
+        console.log('Recording started');
+      }
+    } catch (error) {
+      console.error('Error toggling recording:', error);
+    }
+  };
+
   return (
     <div className="h-screen bg-background flex flex-col" data-testid="meeting-room">
       {/* Top Bar */}
@@ -113,10 +158,12 @@ export default function MeetingRoom({
           <Badge variant="secondary" className="font-mono text-xs">
             ID: {meetingId}
           </Badge>
-          <Badge variant="outline" className="text-xs">
-            <div className="w-2 h-2 rounded-full bg-chart-3 mr-2" />
-            Recording
-          </Badge>
+          {isRecording && (
+            <Badge variant="outline" className="text-xs">
+              <div className="w-2 h-2 rounded-full bg-chart-3 mr-2 animate-pulse" />
+              Recording
+            </Badge>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -252,11 +299,12 @@ export default function MeetingRoom({
         isMuted={isMuted}
         isVideoOff={isVideoOff}
         isScreenSharing={isScreenSharing}
-        isRecording={true}
+        isRecording={isRecording}
         participantCount={participants.length + 1}
         onToggleMute={() => setIsMuted(!isMuted)}
         onToggleVideo={() => setIsVideoOff(!isVideoOff)}
         onToggleScreenShare={() => setIsScreenSharing(!isScreenSharing)}
+        onToggleRecording={handleToggleRecording}
         onToggleChat={() => setIsChatOpen(!isChatOpen)}
         onToggleParticipants={() => setIsParticipantsOpen(!isParticipantsOpen)}
         onLeaveCall={handleLeaveMeeting}

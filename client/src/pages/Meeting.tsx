@@ -23,7 +23,6 @@ export default function Meeting() {
   // Fetch meeting details
   const { data: meeting, isLoading: isLoadingMeeting, error: meetingError } = useQuery({
     queryKey: ['/api/meetings', meetingId],
-    queryFn: () => apiRequest(`/api/meetings/${meetingId}`),
     enabled: !!meetingId,
     retry: false,
   });
@@ -54,7 +53,6 @@ export default function Meeting() {
   // Fetch participants
   const { data: participantsData = [] } = useQuery({
     queryKey: ['/api/meetings', meetingId, 'participants'],
-    queryFn: () => apiRequest(`/api/meetings/${meetingId}/participants`),
     enabled: !!meetingId,
   });
 
@@ -68,7 +66,6 @@ export default function Meeting() {
   // Fetch chat messages
   const { data: messagesData = [] } = useQuery({
     queryKey: ['/api/meetings', meetingId, 'messages'],
-    queryFn: () => apiRequest(`/api/meetings/${meetingId}/messages`),
     enabled: !!meetingId,
   });
 

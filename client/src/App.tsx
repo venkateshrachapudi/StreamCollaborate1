@@ -7,6 +7,7 @@ import { ThemeProvider } from "@/components/ThemeProvider";
 import { useAuth } from "@/hooks/useAuth";
 import Dashboard from "@/pages/Dashboard";
 import Meeting from "@/pages/Meeting";
+import Recordings from "@/pages/Recordings";
 import Landing from "@/pages/Landing";
 import NotFound from "@/pages/not-found";
 
@@ -41,6 +42,7 @@ function Router() {
         <>
           <Route path="/" component={Dashboard} />
           <Route path="/meeting/:id" component={Meeting} />
+          <Route path="/recordings" component={Recordings} />
           <Route component={NotFound} />
         </>
       )}

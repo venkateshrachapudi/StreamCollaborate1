@@ -48,7 +48,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get('/api/meetings/:id', async (req, res) => {
+  app.get('/api/meetings/:id', isAuthenticated, async (req: any, res) => {
     try {
       const meeting = await storage.getMeeting(req.params.id);
       if (!meeting) {
@@ -118,7 +118,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get('/api/meetings/:id/participants', async (req, res) => {
+  app.get('/api/meetings/:id/participants', isAuthenticated, async (req: any, res) => {
     try {
       const participants = await storage.getParticipants(req.params.id);
       res.json(participants);
@@ -162,7 +162,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Chat routes
-  app.get('/api/meetings/:id/messages', async (req, res) => {
+  app.get('/api/meetings/:id/messages', isAuthenticated, async (req: any, res) => {
     try {
       const messages = await storage.getChatMessages(req.params.id);
       res.json(messages);
@@ -172,7 +172,37 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Recording routes
+  // Recording routes - Top-level recordings endpoint for UI upload
+  app.post('/api/recordings', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      
+      // For top-level recordings (uploaded directly), create a special "personal recordings" meeting
+      const recordingData = insertRecordingSchema.parse(req.body);
+      
+      // First, try to find or create a "Personal Recordings" meeting for this user
+      const userMeetings = await storage.getMeetings(userId);
+      let personalMeeting = userMeetings.find(m => m.title === "Personal Recordings");
+      
+      if (!personalMeeting) {
+        // Create a special meeting for standalone recordings
+        personalMeeting = await storage.createMeeting(userId, {
+          title: "Personal Recordings",
+          scheduledAt: null,
+          maxParticipants: 1
+        });
+      }
+      
+      // Create recording associated with the personal meeting
+      const recording = await storage.createRecording(personalMeeting.id, userId, recordingData);
+      res.json(recording);
+    } catch (error) {
+      console.error("Error creating standalone recording:", error);
+      res.status(500).json({ message: "Failed to create recording" });
+    }
+  });
+
+  // Recording routes for meeting-specific recordings
   app.post('/api/meetings/:meetingId/recordings', isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
@@ -193,6 +223,94 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Start recording endpoint
+  app.post('/api/meetings/:meetingId/recording/start', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const { meetingId } = req.params;
+      
+      // Verify user is the host or has permission to record
+      const meeting = await storage.getMeeting(meetingId);
+      if (!meeting) {
+        return res.status(404).json({ message: "Meeting not found" });
+      }
+      
+      // Only host can start recording for now
+      if (meeting.hostId !== userId) {
+        return res.status(403).json({ message: "Only the meeting host can start recording" });
+      }
+      
+      // Check if already recording
+      if (meeting.isRecording) {
+        return res.status(400).json({ message: "Meeting is already being recorded" });
+      }
+      
+      const recordingData = {
+        fileName: `recording-${meetingId}-${Date.now()}.webm`,
+        status: 'starting' as const
+      };
+      
+      // Create recording entry
+      const recording = await storage.createRecording(meetingId, userId, recordingData);
+      
+      // Update meeting to mark as recording
+      await storage.updateMeeting(meetingId, { isRecording: true });
+      
+      res.json({ recording, message: "Recording started" });
+    } catch (error) {
+      console.error("Error starting recording:", error);
+      res.status(500).json({ message: "Failed to start recording" });
+    }
+  });
+
+  // Stop recording endpoint
+  app.post('/api/meetings/:meetingId/recording/stop', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const { meetingId } = req.params;
+      
+      // Verify user is the host or has permission to stop recording
+      const meeting = await storage.getMeeting(meetingId);
+      if (!meeting) {
+        return res.status(404).json({ message: "Meeting not found" });
+      }
+      
+      // Only host can stop recording for now
+      if (meeting.hostId !== userId) {
+        return res.status(403).json({ message: "Only the meeting host can stop recording" });
+      }
+      
+      // Check if actually recording
+      if (!meeting.isRecording) {
+        return res.status(400).json({ message: "Meeting is not being recorded" });
+      }
+      
+      // Find active recording
+      const recordings = await storage.getRecordings(meetingId);
+      const activeRecording = recordings.find(r => r.status === 'recording' || r.status === 'starting');
+      
+      if (activeRecording) {
+        // Finalize recording with proper completion data
+        const duration = Date.now() - new Date(activeRecording.createdAt).getTime();
+        const fileUrl = `/objects/recordings/${activeRecording.id}`;
+        
+        await storage.updateRecording(activeRecording.id, { 
+          status: 'completed',
+          duration: Math.floor(duration / 1000), // duration in seconds
+          fileUrl
+        });
+      }
+      
+      // Update meeting to mark as not recording
+      await storage.updateMeeting(meetingId, { isRecording: false });
+      
+      res.json({ message: "Recording stopped" });
+    } catch (error) {
+      console.error("Error stopping recording:", error);
+      res.status(500).json({ message: "Failed to stop recording" });
+    }
+  });
+
   app.get('/api/meetings/:meetingId/recordings', isAuthenticated, async (req: any, res) => {
     try {
       const { meetingId } = req.params;
@@ -207,6 +325,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(recordings);
     } catch (error) {
       console.error("Error fetching recordings:", error);
+      res.status(500).json({ message: "Failed to fetch recordings" });
+    }
+  });
+
+  // Get all recordings accessible to user across their meetings
+  app.get('/api/recordings', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      
+      // Get all meetings where user is host or participant
+      const userMeetings = await storage.getMeetings(userId);
+      
+      // Get recordings for all these meetings
+      const allRecordings = [];
+      for (const meeting of userMeetings) {
+        const recordings = await storage.getRecordings(meeting.id);
+        allRecordings.push(...recordings);
+      }
+      
+      res.json(allRecordings);
+    } catch (error) {
+      console.error("Error fetching user recordings:", error);
       res.status(500).json({ message: "Failed to fetch recordings" });
     }
   });
@@ -289,6 +429,54 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error getting upload URL:", error);
       res.status(500).json({ message: "Failed to get upload URL" });
+    }
+  });
+
+  // Set ACL policy for uploaded recording
+  app.post('/api/recordings/:id/set-acl', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const recording = await storage.getRecording(req.params.id);
+      
+      if (!recording) {
+        return res.status(404).json({ message: "Recording not found" });
+      }
+      
+      // Only the creator can set ACL for recording files
+      if (recording.createdBy !== userId) {
+        return res.status(403).json({ message: "Only the recording creator can set ACL" });
+      }
+      
+      // Get meeting info to set proper ACL rules
+      const meeting = await storage.getMeeting(recording.meetingId);
+      if (!meeting) {
+        return res.status(404).json({ message: "Meeting not found for recording" });
+      }
+      
+      const objectStorageService = new ObjectStorageService();
+      
+      // Create ACL policy for meeting participants
+      const aclPolicy = {
+        owner: userId,
+        visibility: 'private' as const,
+        aclRules: [
+          {
+            group: {
+              type: 'MEETING_PARTICIPANT' as const,
+              id: recording.meetingId
+            },
+            permission: 'READ' as const
+          }
+        ]
+      };
+      
+      const recordingPath = `/objects/recordings/${req.params.id}.webm`;
+      await objectStorageService.trySetObjectEntityAclPolicy(recordingPath, aclPolicy);
+      
+      res.json({ message: "ACL policy set successfully" });
+    } catch (error) {
+      console.error("Error setting ACL policy:", error);
+      res.status(500).json({ message: "Failed to set ACL policy" });
     }
   });
 

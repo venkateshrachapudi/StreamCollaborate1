@@ -65,9 +65,26 @@ class MeetingParticipantAccessGroup extends BaseObjectAccessGroup {
   }
 
   async hasMember(userId: string): Promise<boolean> {
-    // In a real implementation, this would check if the user is a participant of the meeting
-    // For now, we'll return true to allow access for meeting participants
-    return true;
+    // Import storage to check if user is actually a participant
+    const { storage } = await import('./storage');
+    
+    try {
+      // Check if user is a participant in this meeting
+      const participants = await storage.getParticipants(this.id); // this.id is the meetingId
+      const isParticipant = participants.some(participant => 
+        participant.userId === userId || 
+        (participant.userId === null && participant.id === userId) // For guest participants
+      );
+      
+      // Also check if user is the meeting host
+      const meeting = await storage.getMeeting(this.id);
+      const isHost = meeting?.hostId === userId;
+      
+      return isParticipant || isHost;
+    } catch (error) {
+      console.error('Error checking meeting participant membership:', error);
+      return false; // Fail securely
+    }
   }
 }
 

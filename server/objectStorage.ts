@@ -95,25 +95,58 @@ export class ObjectStorageService {
     return null;
   }
 
-  // Downloads an object to the response.
+  // Downloads an object to the response with HTTP Range support for video seeking.
   async downloadObject(file: File, res: Response, cacheTtlSec: number = 3600) {
     try {
       // Get file metadata
       const [metadata] = await file.getMetadata();
+      const fileSize = parseInt(metadata.size, 10);
+      
       // Get the ACL policy for the object.
       const aclPolicy = await getObjectAclPolicy(file);
       const isPublic = aclPolicy?.visibility === "public";
+      
+      // Parse Range header for partial content requests
+      const range = res.req.headers.range;
+      let start = 0;
+      let end = fileSize - 1;
+      let statusCode = 200;
+      
+      if (range) {
+        const parts = range.replace(/bytes=/, "").split("-");
+        start = parseInt(parts[0], 10);
+        end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+        
+        // Validate range
+        if (start >= fileSize || end >= fileSize || start > end) {
+          res.status(416).set({
+            "Content-Range": `bytes */${fileSize}`,
+          });
+          return res.end();
+        }
+        
+        statusCode = 206; // Partial Content
+      }
+      
+      const contentLength = end - start + 1;
+      
       // Set appropriate headers
-      res.set({
+      const headers: Record<string, string> = {
         "Content-Type": metadata.contentType || "application/octet-stream",
-        "Content-Length": metadata.size,
-        "Cache-Control": `${
-          isPublic ? "public" : "private"
-        }, max-age=${cacheTtlSec}`,
-      });
+        "Content-Length": contentLength.toString(),
+        "Cache-Control": `${isPublic ? "public" : "private"}, max-age=${cacheTtlSec}`,
+        "Accept-Ranges": "bytes",
+      };
+      
+      if (statusCode === 206) {
+        headers["Content-Range"] = `bytes ${start}-${end}/${fileSize}`;
+      }
+      
+      res.status(statusCode).set(headers);
 
-      // Stream the file to the response
-      const stream = file.createReadStream();
+      // Create stream with range options for partial content
+      const streamOptions = statusCode === 206 ? { start, end } : {};
+      const stream = file.createReadStream(streamOptions);
 
       stream.on("error", (err) => {
         console.error("Stream error:", err);

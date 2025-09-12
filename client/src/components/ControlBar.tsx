@@ -14,7 +14,9 @@ import {
   Users,
   MoreHorizontal,
   Hand,
-  Volume2
+  Volume2,
+  Circle,
+  Square
 } from 'lucide-react';
 
 interface ControlBarProps {
@@ -30,6 +32,7 @@ interface ControlBarProps {
   onToggleParticipants?: () => void;
   onLeaveCall?: () => void;
   onRaiseHand?: () => void;
+  onToggleRecording?: () => void;
 }
 
 export default function ControlBar({
@@ -44,7 +47,8 @@ export default function ControlBar({
   onToggleChat,
   onToggleParticipants,
   onLeaveCall,
-  onRaiseHand
+  onRaiseHand,
+  onToggleRecording
 }: ControlBarProps) {
   const [isHandRaised, setIsHandRaised] = useState(false);
 
@@ -72,6 +76,11 @@ export default function ControlBar({
   const handleLeaveCall = () => {
     console.log('Leave call clicked');
     onLeaveCall?.();
+  };
+
+  const handleToggleRecording = () => {
+    console.log('Recording toggled:', !isRecording);
+    onToggleRecording?.();
   };
 
   return (
@@ -120,6 +129,16 @@ export default function ControlBar({
             className="w-12 h-12"
           >
             <Monitor className="w-5 h-5" />
+          </Button>
+
+          <Button
+            size="default"
+            variant={isRecording ? "destructive" : "secondary"}
+            onClick={handleToggleRecording}
+            data-testid="button-toggle-recording"
+            className="w-12 h-12"
+          >
+            {isRecording ? <Square className="w-5 h-5" /> : <Circle className="w-5 h-5" />}
           </Button>
 
           <Button
