@@ -1,0 +1,260 @@
+—let’s design a full-stack, Zoom/Teams-class open-source livestreaming & collaboration platform. I’ll give you a production-ready reference architecture with components you can actually self-host today, plus detailed data flows, APIs, scaling math, and trade-offs.
+
+High-Level Goals
+
+Core features: real-time video meetings (100s of participants via SFU), webinars/broadcast (10k+ viewers), chat, screen share, recording & cloud VOD, breakout rooms, whiteboard, hand-raise/reactions, PSTN dial-in, SSO, compliance (recording consent), moderation, transcription + meeting notes.
+
+Non-functional: sub-200 ms end-to-end latency for calls, 99.9%+ availability, horizontal scale, global regions, cost-efficient, vendor-neutral, OSS first.
+
+Technology Choices (100% Open Source)
+
+Real-time media SFU (Selective Forwarding Unit):
+
+Primary: LiveKit Server (Apache-2.0) – turnkey signaling + SFU, SVC/Simulcast, E2EE, WHIP/WHEP, recordings, ingress/egress.
+
+Alternatives: Jitsi Videobridge, mediasoup, Janus (all proven; choose per team expertise).
+
+TURN/STUN: coturn for NAT traversal.
+
+Gateway to broadcast (RTMP/WHIP) + HLS/DASH: OvenMediaEngine or SRS (RTMP/RTC ingest → low-latency HLS/CMAF). Nginx-RTMP works but is older.
+
+Recording & media processing: FFmpeg (VOD packaging, thumbnails), LiveKit Egress.
+
+Transcription & NLP: Vosk or Whisper (open-weights) via Faster-Whisper; diarization with pyannote (optional).
+
+Realtime chat & presence: Matrix (Synapse) with Element web SDK or embed LiveKit DataChannels for in-room chat + NATS/Kafka for server-side fanout.
+
+Whiteboard: tldraw or Excalidraw + CRDT sync (Yjs/Automerge) via WebRTC data channel or websockets.
+
+User auth/SSO & orgs: Keycloak (OIDC/SAML), RBAC, SCIM (optional).
+
+APIs & backend app: Go/Node/Python (FastAPI) microservices with gRPC/REST; event bus NATS/Kafka.
+
+Datastores: PostgreSQL (core metadata), Redis (ephemeral state, tokens, rate-limits), ClickHouse (analytics), S3-compatible (MinIO) for VOD/recordings.
+
+Observability: Prometheus/Grafana, OpenTelemetry, Loki for logs, Tempo for traces.
+
+PSTN/SIP bridge: Asterisk or FreeSWITCH.
+
+Admin & moderation: built in app service + Open Policy Agent (OPA) for policy decisions.
+
+Acronyms quickies: SFU forwards selective streams (low CPU on server), TURN/STUN help peers connect through NATs, HLS/DASH are HTTP streaming formats, WHIP/WHEP are WebRTC HTTP ingest/play protocols, CMAF reduces HLS latency.
+
+High-Level Architecture
++-------------------+         +------------------------+        +------------------+
+|  Web / Mobile     | <-----> | API Gateway (REST/gRPC)| <----> |  Auth (Keycloak) |
+|  React/Flutter    |         |  Rate limit, JWT, WAF  |        |  OIDC/SAML       |
++---------+---------+         +-----------+------------+        +---------+--------+
+          |                                 |                             |
+          | WebSocket/HTTPS                 |                             |
+          v                                 v                             v
++---------+----------+      Events     +----+----------------+     +------+---------+
+|  Realtime Orchestr | <-------------- |  Message Bus       |     |  Policy (OPA)  |
+|  (Room, roster,    |  (NATS/Kafka)   |  (NATS / Kafka)    |     |  Moderation    |
+|  tokens, webhooks) |                 +---------+----------+     +----------------+
++---------+----------+                           |
+          |                                       \
+          | Join, ICE creds                        \ metrics/CRDT
+          v                                         \
++---------+------------+     RTP/DTLS/SCTP      +----+-------------------+
+|  LiveKit SFU Cluster | <--------------------> |  TURN/STUN (coturn)   |
+|  (multi-region)      |                        +----+-------------------+
+|  Ingress/Egress      |  WHIP/WHEP/RTMP        |  public anycast IPs   |
++----+------+----------+--------------------+----------------------------+
+     |      |                               
+     |      | Egress (record/stream)        +---------------------------+
+     |      +------------------------------> | Media Proc (FFmpeg, VOD) |
+     |                                       +------------+-------------+
+     | SVC simulcast                                    |
+     v                                                  v
++----+-----------------+                        +-------+----------------+
+| HLS/DASH Packager    |  -> CDN (OSS: nginx)   | Object Storage (MinIO)|
+| (SRS/OME or nginx)   |                         | + ClickHouse analytics|
++----------------------+                         +-----------------------+
+
++------------------+     +----------------+     +-----------------+
+| Chat (Matrix)    | <-> | Whiteboard     | <-> | Search (OpenSearch)
++------------------+     | (tldraw+Yjs)   |     |  transcripts/VOD |
+                         +----------------+     +-----------------+
+
+End-to-End Data Flows
+1) Interactive meeting (WebRTC, SFU)
+
+Client requests /token → API verifies JWT (Keycloak), checks RBAC, creates ephemeral room token.
+
+Client opens WebSocket to LiveKit; publishes local tracks (cam/mic/screen) with simulcast or SVC.
+
+LiveKit forwards (does not transcode) best layer per subscriber (bandwidth/viewport aware).
+
+Chat/whiteboard travel via DataChannels or Matrix/Yjs.
+
+Metrics & QoS: SFU exports RTCP stats → Prometheus, client sends getStats() to UI.
+
+2) Webinar → broadcast HLS
+
+Presenter publishes via WHIP/RTMP into LiveKit or SRS/OME.
+
+Egress pipeline (LiveKit or FFmpeg) transcodes ABR ladders → CMAF HLS segments.
+
+Segments stored in memory/disk and/or MinIO; served via nginx/SRS; CDN caches.
+
+3) Cloud recording + VOD & transcripts
+
+Organizer enables “record with consent”. LiveKit Egress mixes (composite layout) or records raw tracks.
+
+Result uploaded to MinIO; async job runs Faster-Whisper → transcript, pyannote diarization.
+
+Store metadata in PostgreSQL, text in OpenSearch for search; analytics in ClickHouse.
+
+4) PSTN dial-in
+
+Asterisk SIP trunk → Janus/LiveKit SIP bridge (or RTP gateway). Audio bridged into room as participant.
+
+Key Detailed Architecture Components
+
+Frontend (Web/Mobile/Desktop)
+
+Web React app with LiveKit JS SDK, Matrix chat widget, tldraw whiteboard, Web Audio for noise suppression.
+
+Electron wrapper for desktop (virtual backgrounds via WebGPU/MediaPipe).
+
+Realtime Orchestrator (App Service)
+
+Manages rooms, policies, recording states, webhooks for join/leave, billing, compliance.
+
+Exposes REST/gRPC: /rooms, /participants, /recordings, /webinars, /tokens.
+
+Publishes domain events to NATS/Kafka (room.created, participant.joined, recording.completed).
+
+LiveKit SFU Cluster
+
+Region-sharded; room affinity via consistent hashing; cross-region ingress for roaming users.
+
+Adaptive simulcast/SVC, bandwidth estimation, congestion control (Transport-CC/REMB).
+
+Media Pipeline
+
+FFmpeg filtergraphs for composite layouts, ABR ladder (e.g., 1080p/4.5Mbps, 720p/2.5, 480p/1.2, 360p/0.6).
+
+CMAF (<2–4 s latency) for large audience; optionally Low-Latency HLS.
+
+State & Data
+
+PostgreSQL: orgs, users, rooms, meetings, recordings, permissions, billing.
+
+Redis: ephemeral tokens, rate limiting (leaky bucket), presence cache.
+
+ClickHouse: QoS metrics (bitrate, fps, RTT), usage analytics, reports.
+
+MinIO (S3): recordings, transcripts, thumbnails; lifecycle rules to Glacier-like tier.
+
+Security
+
+OIDC (Keycloak) with SSO (Google/Azure AD/Okta).
+
+JWT w/ short TTL; room-scoped tokens; E2EE option (Insertable Streams).
+
+OPA for fine-grained policies (who can record, admit, share screen).
+
+TLS everywhere; SRTP for media; KMS-managed keys; DLP hooks for chat/files.
+
+Compliance
+
+Recording consent banners; retention policies; legal hold; audit logs (immutable store or WORM bucket).
+
+Observability & SRE
+
+Prometheus: SFU CPU, packet loss, RTT, frame drops; Loki logs; Tempo traces across requests.
+
+SLOs: join ≤2 s p95; media RTT ≤120 ms p95 (regional), packet loss ≤2% p95.
+
+Data Model (Core Tables)
+-- PostgreSQL sketches
+CREATE TABLE organizations(
+  id UUID PK, name text, plan text, created_at timestamptz);
+
+CREATE TABLE users(
+  id UUID PK, org_id UUID FK, external_id text, email text UNIQUE,
+  display_name text, role text, created_at timestamptz);
+
+CREATE TABLE rooms(
+  id UUID PK, org_id UUID FK, name text, type text, region text,
+  scheduled_at timestamptz, created_by UUID FK, status text, created_at timestamptz);
+
+CREATE TABLE participants(
+  id UUID PK, room_id UUID FK, user_id UUID FK NULL, join_time timestamptz,
+  leave_time timestamptz, role text, device_info jsonb);
+
+CREATE TABLE recordings(
+  id UUID PK, room_id UUID FK, started_at timestamptz, ended_at timestamptz,
+  storage_uri text, composite boolean, size_bytes bigint, transcript_uri text);
+
+CREATE TABLE policies(
+  id UUID PK, org_id UUID FK, name text, opa_policy text, active boolean);
+
+CREATE TABLE analytics_qos(
+  ts timestamptz, room_id UUID, participant_id UUID,
+  bitrate_kbps int, rtt_ms int, packet_loss float, fps int) ENGINE=MergeTree -- in ClickHouse
+
+API Contracts (Representative)
+
+Room lifecycle (REST)
+
+POST /v1/rooms
+{ name, type: "meeting|webinar", region?, scheduled_at? }
+
+POST /v1/rooms/{id}/token
+{ user_id, role: "host|speaker|viewer" } -> { token, ttl }
+
+POST /v1/rooms/{id}/recordings/start
+{ layout: "grid|speaker", resolution: "1080p", storage: "s3://..." }
+
+POST /v1/webinars/{id}/broadcast
+{ target: "hls|rtmp", profiles: [{height,bitrate}], dvr: true }
+
+
+Webhooks (Eventing)
+
+room.created, participant.joined, participant.left,
+recording.started, recording.completed, transcription.ready
+
+
+Admin/Moderation
+
+POST /v1/rooms/{id}/moderate/mute
+POST /v1/rooms/{id}/moderate/kick
+POST /v1/rooms/{id}/admit_from_lobby
+
+Scalability & Sizing (Back-of-Envelope)
+
+Interactive calls (SFU)
+
+Typical publisher uplink: 720p @ ~1.5–2.5 Mbps; subscribers receive 1–3 layers depending on layout.
+
+A single modern VM (16 vCPU, 32 GB) LiveKit node can handle ~800–1200 subscribed streams (mix of pubs/subs) under moderate video sizes. Start with one control plane + 3–5 SFU nodes per region, autoscale on CPU>60% & packet-loss>2%.
+
+Bandwidth: For a 50-person meeting with grid view: each user receives ~2–4 streams at ~0.6–1.2 Mbps each → ~1.5–3 Mbps/user. Aggregate egress ≈ 100–150 Mbps per SFU; plan 2× headroom.
+
+Webinars (HLS)
+
+ABR ladder (1080p/4.5, 720p/2.5, 480p/1.2, 360p/0.6 ≈ 8.8 Mbps total origin).
+
+10k viewers → with CDN offload, origin egress stays low; CDN egress ≈ ladder_avg(2–3 Mbps) × viewers. Budget ~25 Gbps at peak; rely on CDN.
+
+Storage
+
+Recording 1080p @ 3.5 Mbps → ~1.6 GB/hour/track; composite ~2.5 GB/hour/meeting. For 10k hours/month → ~25 TB/month.
+
+Performance Optimizations
+
+Simulcast/SVC + viewport-aware subscription to cap downstream bitrate.
+
+VP9/AV1 for better quality per bit (enable fallbacks to H.264 for compatibility).
+
+Client getStats() + SFU metrics feed adaptive layout (pin speaker, lower thumbnails to 180p).
+
+TURN anycast IPs and region-closest edge routing (Geo-DNS).
+
+Pre-warm HLS packager; use CMAF with short segments (1–2s) + partials for ~2–4 s glass-to-glass.
+
+Redis for token & presence; coalesce joins; backpressure on chat/whiteboard.
