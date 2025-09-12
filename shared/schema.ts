@@ -77,6 +77,27 @@ export const chatMessages = pgTable("chat_messages", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// Recording status enum
+export const recordingStatusEnum = pgEnum('recording_status', ['starting', 'recording', 'stopping', 'completed', 'failed']);
+
+// Meeting recordings table
+export const recordings = pgTable("recordings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  meetingId: varchar("meeting_id").notNull().references(() => meetings.id),
+  fileName: text("file_name").notNull(),
+  fileUrl: text("file_url"),
+  filePath: text("file_path"),
+  fileSize: integer("file_size"),
+  duration: integer("duration"), // in seconds
+  status: recordingStatusEnum("status").notNull().default('starting'),
+  startedAt: timestamp("started_at").defaultNow(),
+  completedAt: timestamp("completed_at"),
+  createdBy: varchar("created_by").notNull().references(() => users.id),
+  isPublic: boolean("is_public").default(false),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
 // Define relations
 export const usersRelations = relations(users, ({ many }) => ({
   hostedMeetings: many(meetings),
@@ -90,6 +111,7 @@ export const meetingsRelations = relations(meetings, ({ one, many }) => ({
   }),
   participants: many(participants),
   chatMessages: many(chatMessages),
+  recordings: many(recordings),
 }));
 
 export const participantsRelations = relations(participants, ({ one, many }) => ({
@@ -112,6 +134,17 @@ export const chatMessagesRelations = relations(chatMessages, ({ one }) => ({
   participant: one(participants, {
     fields: [chatMessages.participantId],
     references: [participants.id],
+  }),
+}));
+
+export const recordingsRelations = relations(recordings, ({ one }) => ({
+  meeting: one(meetings, {
+    fields: [recordings.meetingId],
+    references: [meetings.id],
+  }),
+  creator: one(users, {
+    fields: [recordings.createdBy],
+    references: [users.id],
   }),
 }));
 
@@ -140,6 +173,11 @@ export const insertChatMessageSchema = createInsertSchema(chatMessages).pick({
   isSystem: true,
 });
 
+export const insertRecordingSchema = createInsertSchema(recordings).pick({
+  fileName: true,
+  isPublic: true,
+});
+
 // Type exports
 export type UpsertUser = z.infer<typeof upsertUserSchema>;
 export type User = typeof users.$inferSelect;
@@ -149,3 +187,5 @@ export type InsertParticipant = z.infer<typeof insertParticipantSchema>;
 export type Participant = typeof participants.$inferSelect;
 export type InsertChatMessage = z.infer<typeof insertChatMessageSchema>;
 export type ChatMessage = typeof chatMessages.$inferSelect;
+export type InsertRecording = z.infer<typeof insertRecordingSchema>;
+export type Recording = typeof recordings.$inferSelect;
