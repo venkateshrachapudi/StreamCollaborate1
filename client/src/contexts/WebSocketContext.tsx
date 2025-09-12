@@ -26,8 +26,10 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    // In development, always use the current host and port from window.location
+    // This ensures WebSocket connects to the same port as the HTTP server
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const host = window.location.host; // Use host instead of hostname to include port
+    const host = window.location.host; // This includes port
     const wsUrl = `${protocol}//${host}/ws`;
     
     const socket = new WebSocket(wsUrl);
