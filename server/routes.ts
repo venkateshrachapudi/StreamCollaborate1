@@ -6,7 +6,7 @@ import { setupAuth, isAuthenticated } from "./replitAuth";
 import { storage } from "./storage";
 import { insertMeetingSchema, insertParticipantSchema, insertChatMessageSchema, insertRecordingSchema, insertInvitationSchema } from "@shared/schema";
 import { ObjectStorageService, ObjectNotFoundError } from "./objectStorage";
-import { ObjectPermission } from "./objectAcl";
+import { ObjectPermission, ObjectAccessGroupType } from "./objectAcl";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // Setup authentication
@@ -452,7 +452,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       if (activeRecording) {
         // Finalize recording with proper completion data
-        const duration = Date.now() - new Date(activeRecording.createdAt).getTime();
+        const duration = activeRecording.createdAt 
+          ? Date.now() - new Date(activeRecording.createdAt).getTime()
+          : 0;
         const fileUrl = `/objects/recordings/${activeRecording.id}`;
         
         await storage.updateRecording(activeRecording.id, { 
@@ -623,10 +625,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         aclRules: [
           {
             group: {
-              type: 'MEETING_PARTICIPANT' as const,
+              type: ObjectAccessGroupType.MEETING_PARTICIPANT,
               id: recording.meetingId
             },
-            permission: 'READ' as const
+            permission: ObjectPermission.READ
           }
         ]
       };
