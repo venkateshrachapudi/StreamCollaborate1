@@ -63,6 +63,228 @@ export interface IStorage {
   deleteInvitation(id: string): Promise<void>;
 }
 
+// In-memory storage for testing video conferencing features
+export class MemStorage implements IStorage {
+  private users = new Map<string, User>();
+  private meetings = new Map<string, Meeting>();
+  private participants = new Map<string, Participant>();
+  private chatMessages = new Map<string, ChatMessage>();
+  private recordings = new Map<string, Recording>();
+  private invitations = new Map<string, Invitation>();
+
+  // User operations
+  async getUser(id: string): Promise<User | undefined> {
+    return this.users.get(id);
+  }
+
+  async upsertUser(userData: UpsertUser): Promise<User> {
+    const user: User = {
+      id: userData.id,
+      email: userData.email,
+      firstName: userData.firstName || null,
+      lastName: userData.lastName || null,
+      profileImageUrl: userData.profileImageUrl || null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    this.users.set(user.id, user);
+    return user;
+  }
+
+  // Meeting operations
+  async createMeeting(hostId: string, meetingData: InsertMeeting): Promise<Meeting> {
+    const meeting: Meeting = {
+      id: randomUUID(),
+      hostId,
+      title: meetingData.title,
+      description: meetingData.description || null,
+      scheduledStartTime: meetingData.scheduledStartTime || null,
+      scheduledEndTime: meetingData.scheduledEndTime || null,
+      status: 'scheduled',
+      isRecording: false,
+      maxParticipants: meetingData.maxParticipants || null,
+      requiresPassword: meetingData.requiresPassword || false,
+      password: meetingData.password || null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    this.meetings.set(meeting.id, meeting);
+    return meeting;
+  }
+
+  async getMeeting(id: string): Promise<Meeting | undefined> {
+    return this.meetings.get(id);
+  }
+
+  async getMeetings(hostId: string): Promise<Meeting[]> {
+    return Array.from(this.meetings.values()).filter(m => m.hostId === hostId);
+  }
+
+  async updateMeeting(id: string, updates: Partial<Meeting>): Promise<void> {
+    const meeting = this.meetings.get(id);
+    if (meeting) {
+      Object.assign(meeting, updates, { updatedAt: new Date() });
+      this.meetings.set(id, meeting);
+    }
+  }
+
+  async updateMeetingStatus(id: string, status: 'scheduled' | 'live' | 'ended'): Promise<void> {
+    await this.updateMeeting(id, { status });
+  }
+
+  async deleteMeeting(id: string): Promise<void> {
+    this.meetings.delete(id);
+  }
+
+  // Participant operations
+  async addParticipant(meetingId: string, participantData: InsertParticipant): Promise<Participant> {
+    const participant: Participant = {
+      id: randomUUID(),
+      meetingId,
+      userId: participantData.userId || null,
+      displayName: participantData.displayName,
+      isHost: participantData.isHost || false,
+      isMuted: participantData.isMuted || false,
+      isVideoOff: participantData.isVideoOff || false,
+      isScreenSharing: participantData.isScreenSharing || false,
+      isHandRaised: participantData.isHandRaised || false,
+      joinedAt: new Date(),
+      leftAt: null,
+    };
+    this.participants.set(participant.id, participant);
+    return participant;
+  }
+
+  async getParticipants(meetingId: string): Promise<Participant[]> {
+    return Array.from(this.participants.values())
+      .filter(p => p.meetingId === meetingId && p.leftAt === null);
+  }
+
+  async updateParticipant(id: string, updates: Partial<Participant>): Promise<void> {
+    const participant = this.participants.get(id);
+    if (participant) {
+      Object.assign(participant, updates);
+      this.participants.set(id, participant);
+    }
+  }
+
+  async removeParticipant(id: string): Promise<void> {
+    const participant = this.participants.get(id);
+    if (participant) {
+      participant.leftAt = new Date();
+      this.participants.set(id, participant);
+    }
+  }
+
+  // Chat operations
+  async addChatMessage(meetingId: string, participantId: string, messageData: InsertChatMessage): Promise<ChatMessage> {
+    const message: ChatMessage = {
+      id: randomUUID(),
+      meetingId,
+      participantId,
+      content: messageData.content,
+      sentAt: new Date(),
+    };
+    this.chatMessages.set(message.id, message);
+    return message;
+  }
+
+  async getChatMessages(meetingId: string): Promise<ChatMessage[]> {
+    return Array.from(this.chatMessages.values())
+      .filter(m => m.meetingId === meetingId)
+      .sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime());
+  }
+
+  // Recording operations
+  async createRecording(meetingId: string, createdBy: string, recordingData: InsertRecording): Promise<Recording> {
+    const recording: Recording = {
+      id: randomUUID(),
+      meetingId,
+      createdBy,
+      title: recordingData.title,
+      description: recordingData.description || null,
+      filePath: recordingData.filePath,
+      fileSize: recordingData.fileSize,
+      duration: recordingData.duration,
+      format: recordingData.format,
+      isPublic: recordingData.isPublic || false,
+      status: 'processing',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    this.recordings.set(recording.id, recording);
+    return recording;
+  }
+
+  async getRecording(id: string): Promise<Recording | undefined> {
+    return this.recordings.get(id);
+  }
+
+  async getRecordings(meetingId: string): Promise<Recording[]> {
+    return Array.from(this.recordings.values()).filter(r => r.meetingId === meetingId);
+  }
+
+  async updateRecording(id: string, updates: Partial<Recording>): Promise<void> {
+    const recording = this.recordings.get(id);
+    if (recording) {
+      Object.assign(recording, updates, { updatedAt: new Date() });
+      this.recordings.set(id, recording);
+    }
+  }
+
+  async deleteRecording(id: string): Promise<void> {
+    this.recordings.delete(id);
+  }
+
+  // Invitation operations
+  async createInvitation(meetingId: string, invitedBy: string, invitationData: InsertInvitation): Promise<Invitation> {
+    const invitation: Invitation = {
+      id: randomUUID(),
+      meetingId,
+      invitedBy,
+      inviteeName: invitationData.inviteeName,
+      inviteeEmail: invitationData.inviteeEmail,
+      message: invitationData.message || null,
+      inviteToken: randomUUID(),
+      status: 'pending',
+      expiresAt: invitationData.expiresAt || null,
+      respondedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    this.invitations.set(invitation.id, invitation);
+    return invitation;
+  }
+
+  async getInvitation(id: string): Promise<Invitation | undefined> {
+    return this.invitations.get(id);
+  }
+
+  async getInvitationByToken(token: string): Promise<Invitation | undefined> {
+    return Array.from(this.invitations.values()).find(i => i.inviteToken === token);
+  }
+
+  async getInvitations(meetingId: string): Promise<Invitation[]> {
+    return Array.from(this.invitations.values())
+      .filter(i => i.meetingId === meetingId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  async updateInvitationStatus(id: string, status: 'accepted' | 'declined' | 'expired'): Promise<void> {
+    const invitation = this.invitations.get(id);
+    if (invitation) {
+      invitation.status = status;
+      invitation.respondedAt = new Date();
+      invitation.updatedAt = new Date();
+      this.invitations.set(id, invitation);
+    }
+  }
+
+  async deleteInvitation(id: string): Promise<void> {
+    this.invitations.delete(id);
+  }
+}
+
 export class DatabaseStorage implements IStorage {
   // User operations
   async getUser(id: string): Promise<User | undefined> {
@@ -322,4 +544,6 @@ export class DatabaseStorage implements IStorage {
   }
 }
 
-export const storage = new DatabaseStorage();
+// Temporarily use in-memory storage for testing video conferencing features
+// TODO: Switch back to DatabaseStorage once database connection is fixed
+export const storage = new MemStorage();

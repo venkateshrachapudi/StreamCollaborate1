@@ -32,6 +32,13 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
     const host = window.location.host; // This includes port
     const wsUrl = `${protocol}//${host}/ws`;
     
+    // Debug logging to understand URL construction
+    console.log('WebSocket connection details:', {
+      protocol: window.location.protocol,
+      host: window.location.host,
+      wsUrl
+    });
+    
     const socket = new WebSocket(wsUrl);
     
     socket.onopen = () => {

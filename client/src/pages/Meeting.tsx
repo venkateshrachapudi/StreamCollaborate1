@@ -383,7 +383,7 @@ export default function Meeting() {
       const payload = {
         displayName,
         userId: userObj?.id,
-        isHost: userObj?.id === meeting.hostId
+        isHost: userObj?.id === (meeting as any)?.hostId
       };
       
       joinMeetingMutation.mutate(payload);
