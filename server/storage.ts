@@ -545,5 +545,5 @@ export class DatabaseStorage implements IStorage {
 }
 
 // Temporarily use in-memory storage for testing video conferencing features
-// TODO: Switch back to DatabaseStorage once database connection is fixed
+// TODO: Fix database schema to match storage interface, then switch to DatabaseStorage  
 export const storage = new MemStorage();
