@@ -65,18 +65,20 @@ export default function VideoGrid({
             console.warn(`Video autoplay failed for ${participant.name}:`, playError);
             // The video element will show controls allowing user to manually play
             // This is acceptable fallback behavior for browser autoplay restrictions
-            // Optionally, we could add event listeners for user interaction to retry play
+            // Set up user interaction listeners to retry play
             const retryPlay = async () => {
               try {
-                await videoRef.current.play();
-                document.removeEventListener('click', retryPlay);
-                document.removeEventListener('keydown', retryPlay);
+                if (videoRef.current) {
+                  await videoRef.current.play();
+                  document.removeEventListener('click', retryPlay);
+                  document.removeEventListener('touchstart', retryPlay);
+                }
               } catch (e) {
                 console.warn(`Retry video play failed for ${participant.name}`);
               }
             };
-            document.addEventListener('click', retryPlay);
-            document.addEventListener('keydown', retryPlay);
+            document.addEventListener('click', retryPlay, { once: true });
+            document.addEventListener('touchstart', retryPlay, { once: true });
           }
         } else if (videoRef.current && !stream) {
           // Clear the srcObject if the stream is removed

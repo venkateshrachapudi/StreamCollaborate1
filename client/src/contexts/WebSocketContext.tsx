@@ -25,9 +25,9 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host;
-    // Ensure we have a valid host, fallback to current host if needed
-    const validHost = host && host !== 'undefined' ? host : window.location.hostname + ':' + (window.location.port || '80');
-    return `${protocol}//${validHost}/ws`;
+    
+    // For Replit environment, use the current host directly
+    return `${protocol}//${host}/ws`;
   }, []);
 
   const connect = useCallback(() => {

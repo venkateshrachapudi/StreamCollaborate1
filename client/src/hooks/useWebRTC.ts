@@ -89,15 +89,21 @@ export function useWebRTC(
         try {
           await localVideoRef.current.play();
         } catch (playError) {
-          console.warn('Local video autoplay failed, waiting for user interaction:', playError);
-          // Try to play again after a short delay
-          setTimeout(() => {
-            if (localVideoRef.current) {
-              localVideoRef.current.play().catch(() => {
-                console.warn('Second attempt to play local video failed');
-              });
+          console.warn('Local video autoplay failed:', playError);
+          // Set up user interaction listeners to retry play
+          const retryPlay = async () => {
+            try {
+              if (localVideoRef.current) {
+                await localVideoRef.current.play();
+                document.removeEventListener('click', retryPlay);
+                document.removeEventListener('touchstart', retryPlay);
+              }
+            } catch (e) {
+              console.warn('Retry video play failed');
             }
-          }, 100);
+          };
+          document.addEventListener('click', retryPlay, { once: true });
+          document.addEventListener('touchstart', retryPlay, { once: true });
         }
       }
 
@@ -193,8 +199,14 @@ export function useWebRTC(
         };
       });
 
-      if (connectionState === 'disconnected' || connectionState === 'failed') {
-        console.log(`Peer connection failed for ${targetParticipantId}`);
+      if (connectionState === 'failed') {
+        console.log(`Peer connection failed for ${targetParticipantId}, attempting reconnection`);
+        // Attempt to recreate the connection
+        setTimeout(() => {
+          handleParticipantJoined({ id: targetParticipantId });
+        }, 1000);
+      } else if (connectionState === 'disconnected') {
+        console.log(`Peer connection disconnected for ${targetParticipantId}`);
         onPeerDisconnected?.(targetParticipantId);
       }
     };
