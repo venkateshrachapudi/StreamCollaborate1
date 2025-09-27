@@ -65,6 +65,7 @@ export default function MeetingRoom({
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isParticipantsOpen, setIsParticipantsOpen] = useState(false);
   const [layoutMode, setLayoutMode] = useState<'grid' | 'speaker'>('grid');
+  const [isLeaveDialogOpen, setIsLeaveDialogOpen] = useState(false); // State for leave dialog
 
   // Mock messages for chat (would be replaced with real data)
   const mockMessages: ChatMessage[] = [
@@ -77,18 +78,15 @@ export default function MeetingRoom({
     },
   ];
 
-  // Handle audio toggle
-  const handleToggleAudio = () => {
-    const newMuted = !isMuted;
-    setIsMuted(newMuted);
-    onToggleAudio?.(newMuted);
+  // Helper functions to update local state and call prop functions
+  const toggleAudio = (newMutedState: boolean) => {
+    setIsMuted(newMutedState);
+    onToggleAudio?.(newMutedState);
   };
 
-  // Handle video toggle
-  const handleToggleVideo = () => {
-    const newVideoOff = !isVideoOff;
-    setIsVideoOff(newVideoOff);
-    onToggleVideo?.(newVideoOff);
+  const toggleVideo = (newVideoOffState: boolean) => {
+    setIsVideoOff(newVideoOffState);
+    onToggleVideo?.(newVideoOffState);
   };
 
   // Fallback if no local participant provided
@@ -113,7 +111,7 @@ export default function MeetingRoom({
 
   const handleToggleRecording = async () => {
     if (!meetingId) return;
-    
+
     try {
       if (isRecording) {
         // Stop recording
@@ -123,13 +121,13 @@ export default function MeetingRoom({
             'Content-Type': 'application/json',
           },
         });
-        
+
         if (!response.ok) {
           const error = await response.json();
           console.error('Failed to stop recording:', error.message);
           return;
         }
-        
+
         setIsRecording(false);
         console.log('Recording stopped');
       } else {
@@ -140,13 +138,13 @@ export default function MeetingRoom({
             'Content-Type': 'application/json',
           },
         });
-        
+
         if (!response.ok) {
           const error = await response.json();
           console.error('Failed to start recording:', error.message);
           return;
         }
-        
+
         setIsRecording(true);
         console.log('Recording started');
       }
@@ -315,7 +313,7 @@ export default function MeetingRoom({
         onToggleRecording={handleToggleRecording}
         onToggleChat={() => setIsChatOpen(!isChatOpen)}
         onToggleParticipants={() => setIsParticipantsOpen(!isParticipantsOpen)}
-        onLeaveCall={handleLeaveMeeting}
+        onLeaveCall={() => setIsLeaveDialogOpen(true)}
         onRaiseHand={() => console.log('Hand raised')}
       />
     </div>

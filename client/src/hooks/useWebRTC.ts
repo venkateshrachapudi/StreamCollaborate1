@@ -83,10 +83,21 @@ export function useWebRTC(
       // Set local video element with autoplay handling
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = stream;
+        localVideoRef.current.muted = true; // Prevent audio feedback
+        localVideoRef.current.playsInline = true; // Better mobile support
+        
         try {
           await localVideoRef.current.play();
         } catch (playError) {
           console.warn('Local video autoplay failed, waiting for user interaction:', playError);
+          // Try to play again after a short delay
+          setTimeout(() => {
+            if (localVideoRef.current) {
+              localVideoRef.current.play().catch(() => {
+                console.warn('Second attempt to play local video failed');
+              });
+            }
+          }, 100);
         }
       }
 
@@ -129,7 +140,15 @@ export function useWebRTC(
     peerConnection.ontrack = (event) => {
       const [remoteStream] = event.streams;
       if (remoteStream) {
-        console.log(`Received remote stream from ${targetParticipantId}`);
+        console.log(`Received remote stream from ${targetParticipantId}`, {
+          videoTracks: remoteStream.getVideoTracks().length,
+          audioTracks: remoteStream.getAudioTracks().length
+        });
+        
+        // Ensure all tracks are properly enabled
+        remoteStream.getTracks().forEach(track => {
+          console.log(`Remote track: ${track.kind}, enabled: ${track.enabled}, readyState: ${track.readyState}`);
+        });
         
         setState(prevState => {
           const newPeers = new Map(prevState.peers);
@@ -370,9 +389,18 @@ export function useWebRTC(
   // Toggle audio mute
   const toggleAudio = useCallback((muted: boolean) => {
     if (localStreamRef.current) {
-      localStreamRef.current.getAudioTracks().forEach(track => {
+      const audioTracks = localStreamRef.current.getAudioTracks();
+      audioTracks.forEach(track => {
         track.enabled = !muted;
       });
+      
+      // Update local video element if it exists
+      if (localVideoRef.current && localVideoRef.current.srcObject) {
+        const currentStream = localVideoRef.current.srcObject as MediaStream;
+        currentStream.getAudioTracks().forEach(track => {
+          track.enabled = !muted;
+        });
+      }
       
       setState(prevState => ({
         ...prevState,
@@ -384,9 +412,18 @@ export function useWebRTC(
   // Toggle video
   const toggleVideo = useCallback((videoOff: boolean) => {
     if (localStreamRef.current) {
-      localStreamRef.current.getVideoTracks().forEach(track => {
+      const videoTracks = localStreamRef.current.getVideoTracks();
+      videoTracks.forEach(track => {
         track.enabled = !videoOff;
       });
+      
+      // Update local video element if it exists
+      if (localVideoRef.current && localVideoRef.current.srcObject) {
+        const currentStream = localVideoRef.current.srcObject as MediaStream;
+        currentStream.getVideoTracks().forEach(track => {
+          track.enabled = !videoOff;
+        });
+      }
       
       setState(prevState => ({
         ...prevState,
@@ -443,10 +480,27 @@ export function useWebRTC(
           try {
             peer.peerConnection.addTrack(screenVideoTrack, screenStream);
             console.log(`Added screen share track for peer ${peer.participantId}`);
-            // Renegotiation will be triggered automatically by onnegotiationneeded
           } catch (error) {
             console.error(`Failed to add screen track for peer ${peer.participantId}:`, error);
           }
+        }
+        
+        // Force renegotiation for screen share
+        try {
+          const offer = await peer.peerConnection.createOffer();
+          await peer.peerConnection.setLocalDescription(offer);
+          
+          sendMessage({
+            type: 'webrtc_signal',
+            fromParticipantId: participantId,
+            targetParticipantId: peer.participantId,
+            signal: {
+              type: 'offer',
+              offer,
+            },
+          });
+        } catch (error) {
+          console.error(`Failed to renegotiate for screen share with peer ${peer.participantId}:`, error);
         }
       });
 
@@ -522,6 +576,20 @@ export function useWebRTC(
             try {
               await sender.replaceTrack(cameraVideoTrack!);
               console.log(`Restored camera track for peer ${peer.participantId}`);
+              
+              // Force renegotiation to ensure proper track restoration
+              const offer = await peer.peerConnection.createOffer();
+              await peer.peerConnection.setLocalDescription(offer);
+              
+              sendMessage({
+                type: 'webrtc_signal',
+                fromParticipantId: participantId,
+                targetParticipantId: peer.participantId,
+                signal: {
+                  type: 'offer',
+                  offer,
+                },
+              });
             } catch (error) {
               console.error(`Failed to restore camera track for peer ${peer.participantId}:`, error);
             }

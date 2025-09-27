@@ -50,12 +50,14 @@ export default function VideoGrid({
     const videoRef = useRef<HTMLVideoElement>(null);
     const isLocal = participant.id === localParticipant.id;
     const stream = isLocal ? localStream : remoteStreams?.get(participant.id);
-    
+
     useEffect(() => {
       const handleVideoStream = async () => {
         if (videoRef.current && stream) {
           videoRef.current.srcObject = stream;
-          
+          videoRef.current.muted = isLocal; // Mute local video to prevent feedback
+          videoRef.current.playsInline = true;
+
           // Handle autoplay with proper error handling for browser policies
           try {
             await videoRef.current.play();
@@ -63,13 +65,35 @@ export default function VideoGrid({
             console.warn(`Video autoplay failed for ${participant.name}:`, playError);
             // The video element will show controls allowing user to manually play
             // This is acceptable fallback behavior for browser autoplay restrictions
+            // Optionally, we could add event listeners for user interaction to retry play
+            const retryPlay = async () => {
+              try {
+                await videoRef.current.play();
+                document.removeEventListener('click', retryPlay);
+                document.removeEventListener('keydown', retryPlay);
+              } catch (e) {
+                console.warn(`Retry video play failed for ${participant.name}`);
+              }
+            };
+            document.addEventListener('click', retryPlay);
+            document.addEventListener('keydown', retryPlay);
           }
+        } else if (videoRef.current && !stream) {
+          // Clear the srcObject if the stream is removed
+          videoRef.current.srcObject = null;
         }
       };
-      
+
       handleVideoStream();
-    }, [stream, participant.name]);
-    
+
+      // Cleanup on component unmount or stream change
+      return () => {
+        if (videoRef.current && videoRef.current.srcObject) {
+          videoRef.current.srcObject = null;
+        }
+      };
+    }, [stream, participant.name, isLocal]);
+
     return (
     <div 
       className={`relative rounded-lg overflow-hidden bg-card border border-card-border group hover-elevate ${
@@ -150,7 +174,7 @@ export default function VideoGrid({
         <div className="flex-1">
           <ParticipantVideo participant={mainParticipant} isMain />
         </div>
-        
+
         {/* Sidebar thumbnails */}
         {gridParticipants.length > 0 && (
           <div className="w-48 flex flex-col gap-2 overflow-y-auto">
