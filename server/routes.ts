@@ -120,7 +120,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       // Only allow isHost=true if the userId matches the meeting's hostId
-      const actualIsHost = participantData.userId && participantData.userId === meeting.hostId;
+      const actualIsHost = !!(participantData.userId && participantData.userId === meeting.hostId);
       const safeParticipantData = {
         ...participantData,
         isHost: actualIsHost,
