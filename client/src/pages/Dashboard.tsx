@@ -25,6 +25,7 @@ import {
   LogOut
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import type { User } from '@shared/schema';
 
 interface Meeting {
   id: string;
@@ -48,7 +49,7 @@ export default function Dashboard() {
   const queryClient = useQueryClient();
 
   // Fetch meetings
-  const { data: meetings = [], isLoading, error: meetingsError } = useQuery({
+  const { data: meetings = [], isLoading, error: meetingsError } = useQuery<Meeting[]>({
     queryKey: ['/api/meetings'],
     retry: false,
   });
@@ -137,7 +138,7 @@ export default function Dashboard() {
     window.location.href = '/api/logout';
   };
 
-  const filteredMeetings = meetings.filter((meeting: Meeting) => {
+  const filteredMeetings = meetings.filter((meeting) => {
     const matchesSearch = meeting.title.toLowerCase().includes(searchQuery.toLowerCase());
     
     if (activeTab === 'upcoming') return meeting.status === 'scheduled' && matchesSearch;
@@ -169,13 +170,13 @@ export default function Dashboard() {
         <div className="flex items-center justify-between mb-8">
           <div>
             <h1 className="text-3xl font-bold text-foreground mb-2">StreamConnect</h1>
-            <p className="text-muted-foreground">Welcome back, {user?.firstName || 'User'}</p>
+            <p className="text-muted-foreground">Welcome back, {(user as User)?.firstName || 'User'}</p>
           </div>
           <div className="flex items-center gap-4">
             <Avatar className="w-8 h-8">
-              <AvatarImage src={user?.profileImageUrl || ''} />
+              <AvatarImage src={(user as User)?.profileImageUrl || ''} />
               <AvatarFallback>
-                {user?.firstName?.[0]}{user?.lastName?.[0]}
+                {(user as User)?.firstName?.[0]}{(user as User)?.lastName?.[0]}
               </AvatarFallback>
             </Avatar>
             <ThemeToggle />
@@ -272,7 +273,7 @@ export default function Dashboard() {
           </div>
         ) : (
           <div className="grid gap-4">
-            {filteredMeetings.map((meeting: Meeting) => (
+            {filteredMeetings.map((meeting) => (
               <Card key={meeting.id} className="hover-elevate">
                 <CardContent className="p-6">
                   <div className="flex items-center justify-between">

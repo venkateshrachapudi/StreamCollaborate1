@@ -112,7 +112,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post('/api/meetings/:id/participants', async (req: any, res) => {
     try {
       const participantData = insertParticipantSchema.parse(req.body);
-      const participant = await storage.addParticipant(req.params.id, participantData);
+      
+      // Security: Verify isHost flag server-side to prevent spoofing
+      const meeting = await storage.getMeeting(req.params.id);
+      if (!meeting) {
+        return res.status(404).json({ message: "Meeting not found" });
+      }
+      
+      // Only allow isHost=true if the userId matches the meeting's hostId
+      const actualIsHost = participantData.userId && participantData.userId === meeting.hostId;
+      const safeParticipantData = {
+        ...participantData,
+        isHost: actualIsHost,
+      };
+      
+      const participant = await storage.addParticipant(req.params.id, safeParticipantData);
       res.json(participant);
     } catch (error) {
       console.error("Error adding participant:", error);

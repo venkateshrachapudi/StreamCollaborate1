@@ -223,6 +223,7 @@ export const insertMeetingSchema = createInsertSchema(meetings).pick({
 export const insertParticipantSchema = createInsertSchema(participants).pick({
   displayName: true,
   userId: true,
+  isHost: true,
 });
 
 export const insertChatMessageSchema = createInsertSchema(chatMessages).pick({
